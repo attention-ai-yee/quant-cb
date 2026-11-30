@@ -5,8 +5,11 @@ import numpy as np
 import pandas as pd
 
 from .pit import signal_days
+from .settlement import (
+    SettlementDataError,  # noqa: F401 — public CLI diagnostic
+    terminal_settlement,
+)
 from .strategy import event_reasons, fee, rank_pool, targets, universe
-from .v1_rules import estimated_price
 
 
 @dataclass
@@ -45,20 +48,45 @@ def executable(row, buy, cfg):
     )
 
 
-def simulate(market, cfg, score="A", mode="real", style="v1", pool_cache=None):
+def simulate(
+    market,
+    cfg,
+    score="A",
+    mode="real",
+    style="v1",
+    pool_cache=None,
+    *,
+    holdout=False,
+    model_scores=None,
+):
     if (
         score not in {"A", "B"}
         or mode not in {"real", "frictionless"}
         or style not in {"v1", "B2", "price", "premium", "nocredit"}
     ):
         raise ValueError("未知回测设置")
-    cfg.guard(market.sessions[-1].date())
+    if model_scores is not None and (mode != "real" or style != "v1"):
+        raise ValueError("模型只能替换实资主策略的排序分数")
+    if holdout:
+        start, end = cfg.backtest.holdout_start, cfg.backtest.holdout_end
+        if score != "A" or mode != "real" or style not in {"v1", "B2", "nocredit"}:
+            raise ValueError("留出期只允许实资候选 A 和登记的对照组合")
+        if cfg.execution.capital_yuan != 20000:
+            raise ValueError("留出期初始现金必须为 20000 元")
+        if (
+            pd.Timestamp(start) not in market.sessions
+            or market.sessions[-1].date() != end
+        ):
+            raise ValueError("行情未覆盖完整留出期")
+    else:
+        cfg.guard(market.sessions[-1].date())
+        start, end = cfg.backtest.dev_start, cfg.backtest.dev_end
     cfg = cfg.for_mode(mode, style)
     e, s = cfg.execution, cfg.strategy
     fractional = mode == "frictionless" or style == "B2"
     days = market.sessions[
-        (market.sessions >= pd.Timestamp(cfg.backtest.dev_start))
-        & (market.sessions <= pd.Timestamp(cfg.backtest.dev_end))
+        (market.sessions >= pd.Timestamp(start))
+        & (market.sessions <= pd.Timestamp(end))
     ]
     if days.empty:
         raise ValueError("开发期没有交易日")
@@ -211,64 +239,56 @@ def simulate(market, cfg, score="A", mode="real", style="v1", pool_cache=None):
             r = rows.get(c)
             if r is None:
                 raise ValueError(f"{d.date()} 持仓 {c} 离开标的池，缺少终止结算记录")
-            if r.redemption or r.terminal or r.delist_today:
-                known_redemption = r.call_status in cfg.risk_events.exit_on_call_status
-                if (
-                    known_redemption
-                    and not r.redemption
-                    and pd.notna(r.redemption_day)
-                    and pd.Timestamp(r.redemption_day) > d
-                ):
-                    continue
-                if (
-                    r.redemption
-                    or (r.terminal and r.terminal_kind == "redemption")
-                    or (r.delist_today and known_redemption)
-                ):
-                    px = r.redeem_price
-                    date_proxy = pd.isna(r.redemption_day)
-                    price_proxy = pd.isna(px) or px <= 0
-                    if price_proxy:
-                        clause, par = market.settlement_terms[c]
-                        accrual_end = (
-                            d if date_proxy else pd.Timestamp(r.redemption_day)
+            outcome = terminal_settlement(
+                market, cfg, r, c, d, q * e.lot_bonds, marks[c]
+            )
+            if outcome is not None:
+                kind = outcome.kind
+                date_proxy, price_proxy = (
+                    outcome.date_proxy,
+                    outcome.components is not None,
+                )
+                if kind == "restructuring" and price_proxy:
+                    events.append(
+                        {"day": d, "code": c, "reason": "restructuring_net_estimated"}
+                    )
+                if kind == "redemption_failure" and (date_proxy or price_proxy):
+                    event_order = urgent.get(c)
+                    if event_order:
+                        sessions = (
+                            market.panel.xs(c, level="code")
+                            .loc[event_order.signal : d]
+                            .iloc[1:]
                         )
-                        px = estimated_price(
-                            clause, par, accrual_end, e.coupon_tax_rate
+                        failed = [
+                            ("无成交" if not row.vol > 0 else "开盘不可卖")
+                            for row in sessions.itertuples()
+                            if not executable(row, False, cfg)
+                        ]
+                        diagnosis = (
+                            f"{event_order.reason} 于 {event_order.signal.date()} 发出，"
+                            f"其后无成交 {failed.count('无成交')} 日，开盘价格不可卖 {failed.count('开盘不可卖')} 日"
                         )
-                    if date_proxy or price_proxy:
-                        event_order = urgent.get(c)
-                        if event_order:
-                            sessions = (
-                                market.panel.xs(c, level="code")
-                                .loc[event_order.signal : d]
-                                .iloc[1:]
-                            )
-                            failed = [
-                                ("无成交" if not row.vol > 0 else "开盘不可卖")
-                                for row in sessions.itertuples()
-                                if not executable(row, False, cfg)
-                            ]
-                            diagnosis = (
-                                f"{event_order.reason} 于 {event_order.signal.date()} 发出，"
-                                f"其后无成交 {failed.count('无成交')} 日，开盘价格不可卖 {failed.count('开盘不可卖')} 日"
-                            )
-                        else:
-                            diagnosis = "结算前未产生可执行的事件卖单"
-                        events.append(
-                            {
-                                "day": d,
-                                "code": c,
-                                "reason": f"估算结算 日期={int(date_proxy)} 金额={int(price_proxy)} {diagnosis}",
-                            }
-                        )
-                    kind = "redemption_failure"
-                else:
-                    px = marks[c] * e.recovery_rate_on_default
-                    kind = "default"
-                credit = q * e.lot_bonds * px
+                    else:
+                        diagnosis = "结算前未产生可执行的事件卖单"
+                    events.append(
+                        {
+                            "day": d,
+                            "code": c,
+                            "reason": f"估算结算 日期={int(date_proxy)} 金额={int(price_proxy)} {diagnosis}",
+                        }
+                    )
+                credit = q * e.lot_bonds * outcome.price
                 cash += credit
-                flows.append({"day": d, "code": c, "kind": kind, "amount": credit})
+                flows.append(
+                    {
+                        "day": d,
+                        "code": c,
+                        "kind": kind,
+                        "amount": credit,
+                        **(outcome.components or {}),
+                    }
+                )
                 events.append({"day": d, "code": c, "reason": kind})
                 positions.pop(c)
                 pending.pop(c, None)
@@ -345,7 +365,15 @@ def simulate(market, cfg, score="A", mode="real", style="v1", pool_cache=None):
             column = {"price": "close", "premium": "premium"}.get(
                 style, "rank_" + score
             )
-            ranked = ranked.sort_values(column, kind="stable")
+            if model_scores is None:
+                ranked = ranked.sort_values(column, kind="stable")
+            elif len(ranked):
+                predictions = model_scores.xs(d, level="day").reindex(ranked.index)
+                if not np.isfinite(predictions).all():
+                    raise ValueError(f"{d.date()} 合格券或需排序的原持仓缺少模型预测")
+                ranked = ranked.assign(model_score=predictions).sort_values(
+                    "model_score", ascending=False, kind="stable"
+                )
             industry_of.update(day.industry.to_dict())
             issuer_of.update(day.issuer.to_dict())
             plan = targets(
@@ -431,5 +459,16 @@ def simulate(market, cfg, score="A", mode="real", style="v1", pool_cache=None):
             orders,
             columns=["day", "signal", "code", "target", "unit", "reason", "rank"],
         ),
-        pd.DataFrame(flows, columns=["day", "code", "kind", "amount"]),
+        pd.DataFrame(flows).reindex(
+            columns=[
+                "day",
+                "code",
+                "kind",
+                "amount",
+                "principal_per_bond",
+                "interest_per_bond",
+                "principal_source",
+                "interest_source",
+            ]
+        ),
     )

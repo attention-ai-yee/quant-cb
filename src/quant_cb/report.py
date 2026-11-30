@@ -14,6 +14,7 @@ import pandas as pd
 import yaml
 from matplotlib.figure import Figure
 
+from .settlement_report import settlement_summary, settlements
 from .sync import settings
 
 
@@ -42,9 +43,9 @@ def metrics(result, market, cfg):
         "max_drawdown": max(0.0, -drawdown(n.nav, capital).min()),
         "volatility": vol,
         "sharpe": r.mean() * 252 / vol if vol > 0 else None,
-        "sharpe_after_cash": (r.mean() * 252 - cfg.stress["cash_rate"]) / vol
-        if vol > 0
-        else None,
+        "sharpe_after_cash": (
+            (r.mean() * 252 - cfg.stress["cash_rate"]) / vol if vol > 0 else None
+        ),
         "annual_turnover": result.trades.amount.sum() / 2 / n.nav.mean() * 252 / len(n),
         "annual_returns": annual_by_year,
         "average_cash_share": n.cash_share.mean(),
@@ -98,9 +99,11 @@ def metrics(result, market, cfg):
                 w.mean() / w.std() * np.sqrt(len(w)) if w.std() > 0 else None
             )
     return {
-        k: (float(v) if math.isfinite(v) else None)
-        if isinstance(v, (np.floating, float))
-        else v
+        k: (
+            (float(v) if math.isfinite(v) else None)
+            if isinstance(v, (np.floating, float))
+            else v
+        )
         for k, v in m.items()
     }
 
@@ -270,6 +273,31 @@ def write_report(out):
         lines.append(
             f"| {name} | {format(v, fmt) if v is not None else '无有效观测'} |"
         )
+    if "settlements" in m:
+        s = m["settlements"]
+        lines.extend(
+            [
+                "",
+                "## 终止结算",
+                "",
+                "| 税后净额依据 | 笔数 | 入账金额（元） |",
+                "|---|---:|---:|",
+            ]
+        )
+        for label, key in [
+            ("已核实个人税后净额", "verified_net"),
+            ("税后净额估算合计", "estimated_net"),
+            ("其中常规赎回或到期估算", "redemption_estimated"),
+            ("其中重整现金估算", "restructuring_estimated"),
+            ("重整估算中的中装小额档", "zhongzhuang_estimated"),
+        ]:
+            lines.append(f"| {label} | {s[key + '_count']} | {s[key + '_yuan']:,.2f} |")
+        lines.extend(
+            [
+                "",
+                f"仅估日期 {s['estimated_date_only']} 笔，赎回日期与金额均估 {s['estimated_both']} 笔。估算按实际持仓的每张本金加税后利息入账。每笔依据、张数、金额和退出诊断见[结算明细](settlements.csv)。",
+            ]
+        )
     if "rule_usage" in m:
         lines.extend(
             ["", "## v1 替代规则使用次数", "", "| 口径 | 次数 |", "|---|---:|"]
@@ -315,9 +343,11 @@ def metadata(cfg, market, score, mode, style, variant):
         "costs": cfg.execution.model_dump(
             include={"commission_rate", "min_commission_yuan", "slippage"}
         ),
-        "b2_definition": "全合格池可分割等权，按交易所计比例佣金和滑点，最低佣金为零"
-        if style == "B2"
-        else None,
+        "b2_definition": (
+            "全合格池可分割等权，按交易所计比例佣金和滑点，最低佣金为零"
+            if style == "B2"
+            else None
+        ),
         "variant": variant,
         "command": sys.argv,
         "config_hash": cfg.digest(),
@@ -381,6 +411,9 @@ def save(result, market, cfg, score, mode, style, variant, root=Path("runs")):
         )
     pd.DataFrame(counts).fillna(0).to_csv(out / "universe_stats.csv", index=False)
     m = metrics(result, market, cfg)
+    ledger = settlements(result, market, cfg.execution)
+    m["settlements"] = settlement_summary(ledger)
+    ledger.to_csv(out / "settlements.csv", index=False, encoding="utf-8-sig")
     if market.rule_usage is not None:
         est = result.events[result.events.reason.str.startswith("估算结算", na=False)]
         m["rule_usage"] = {
@@ -389,7 +422,7 @@ def save(result, market, cfg, score, mode, style, variant, root=Path("runs")):
                 (result.pools.f11_new_only & result.pools.reasons.eq("F11")).sum()
             ),
             "估算结算日期（持仓次）": int(est.reason.str.contains("日期=1").sum()),
-            "估算税后金额（持仓次）": int(est.reason.str.contains("金额=1").sum()),
+            "估算税后金额（持仓次）": m["settlements"]["estimated_net_count"],
         }
         m["settlement_reviews"] = [
             f"- {r.day.date()} {r.code} {r.reason}" for r in est.itertuples()

@@ -1,4 +1,5 @@
 from pathlib import Path
+from typing import Annotated
 
 import typer
 
@@ -161,7 +162,7 @@ def show_universe(
 
 def dev_only(period):
     if period != "dev":
-        raise ValueError("开发入口仅接受 --period dev，留出期尚未开放")
+        raise ValueError("开发入口仅接受 --period dev，正式验证须使用 holdout 命令")
 
 
 @app.command()
@@ -193,6 +194,46 @@ def compare(period, db_dir, out, full):
     m = read_market(cfg, db_dir, cfg.backtest.dev_end, True)
     path, result = development(m, cfg, out, full)
     typer.echo(f"D0 选中 {result['selected']}，报告 {path.with_suffix('.md')}")
+
+
+@app.command()
+def holdout(
+    prereg: Annotated[Path, typer.Option("--prereg")],
+    confirm_holdout: Annotated[bool, typer.Option("--confirm-holdout")] = False,
+):
+    """核对已签署的登记并一次性封存 v1 留出期结果。"""
+    from .holdout import run_holdout
+
+    try:
+        message = run_holdout(confirm_holdout, prereg)
+    except ValueError as exc:
+        typer.echo(str(exc), err=True)
+        raise typer.Exit(1) from None
+    typer.echo(message)
+
+
+@app.command("holdout-report")
+def holdout_report():
+    """从已封存的账本导出原报告，无须重新计算。"""
+    from .holdout import export_completed
+
+    try:
+        path = export_completed()
+    except ValueError as exc:
+        typer.echo(str(exc), err=True)
+        raise typer.Exit(1) from None
+    typer.echo(path)
+
+
+@app.command("model-dev")
+def model_dev(reference: Annotated[Path, typer.Option("--reference")]):
+    """按冻结 M5 规格检验开发期三折，五项全部通过才生成最终模型。"""
+    from .model_v2 import evaluate_development
+
+    result = evaluate_development(reference, Path("runs/m5-development"))
+    typer.echo(
+        "M5 五项全部通过" if result["admitted"] else "M5 未全部通过，留出期只验 v1"
+    )
 
 
 @app.command()

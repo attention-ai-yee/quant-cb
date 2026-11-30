@@ -37,6 +37,8 @@ TABLES = {
     # Verified announcement imports: per bond/per payment or terminal event.
     "coupon": ("ann_date", ["ts_code", "record_date", "pay_date"]),
     "terminal": ("ann_date", ["ts_code", "event_date"]),
+    "restructuring": ("ann_date", ["ts_code", "ann_date"]),
+    "redemption_terms": ("ann_date", ["ts_code", "ann_date"]),
     "bond_halt": ("ann_date", ["ts_code", "ann_date", "event_date"]),
 }
 
@@ -47,10 +49,15 @@ def request_id(api, params, fields):
 
 
 class Store:
-    def __init__(self, root=Path("data")):
+    def __init__(self, root=Path("data"), *, read_only=False):
         self.root = Path(root)
-        self.root.mkdir(parents=True, exist_ok=True)
-        self.db = duckdb.connect(str(self.root / "quant_cb.duckdb"))
+        if not read_only:
+            self.root.mkdir(parents=True, exist_ok=True)
+        self.db = duckdb.connect(
+            str(self.root / "quant_cb.duckdb"), read_only=read_only
+        )
+        if read_only:
+            return
         self.db.execute(
             "create table if not exists requests (id varchar primary key, api varchar, params varchar, fetched_at varchar)"
         )
@@ -108,6 +115,13 @@ class Store:
                 "adj_factor",
                 "gross",
                 "settlement",
+                "claim_per_bond",
+                "cash_limit_yuan",
+                "cash_per_bond_net",
+                "cash_per_bond_estimate",
+                "principal_per_bond",
+                "interest_per_bond",
+                "gross_per_bond",
                 "par",
             }
             df[col] = (
@@ -123,6 +137,18 @@ class Store:
             self.db.execute(
                 f'create table if not exists "{api}" as select * from incoming limit 0'
             )
+            if api == "restructuring":
+                for col in (
+                    "cash_per_bond_estimate",
+                    "principal_per_bond",
+                    "interest_per_bond",
+                ):
+                    self.db.execute(
+                        f"alter table restructuring add column if not exists {col} double"
+                    )
+                self.db.execute(
+                    "alter table restructuring add column if not exists estimate_method varchar"
+                )
             if params.get("ledger"):
                 # A reviewed ledger declares complete coverage, including withdrawals.
                 self.db.execute(
@@ -155,6 +181,10 @@ class Store:
             + ",".join(f'"{key}"' for key in TABLES[api][1]),
             [since, until],
         ).df()
+        if api == "restructuring":
+            # A migrated table can have the two estimate columns at the end.
+            # Keep the snapshot identical to one created from the same records.
+            return frame.reindex(columns=sorted(frame.columns))
         if api != "cb_daily":
             return frame
         frame = corrected_bars(frame)

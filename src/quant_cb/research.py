@@ -31,9 +31,17 @@ def variant_config(cfg, variant):
     return c
 
 
-def development(market, cfg, root, full=True):
+def development(market, cfg, root, full=True, *, expected_decisions=None):
     cache = {}
     runs = {}
+
+    def decision(name, value, measured):
+        if expected_decisions is not None and value != expected_decisions[name]:
+            raise ValueError(
+                f"开发期 {name} 结论改变，停止。原登记 {expected_decisions[name]}，"
+                f"本次 {value}，实测 {measured}。已保存运行 {runs.keys()}，目录 {root}"
+            )
+        return value
 
     def test(label, score, mode="real", style="v1", variant="default"):
         config = variant_config(cfg, variant)
@@ -50,6 +58,7 @@ def development(market, cfg, root, full=True):
 
     a, b = test("A", "A"), test("B", "B")
     selected = choose(a["cagr"], a["max_drawdown"], b["cagr"], b["max_drawdown"], cfg)
+    decision("D0", selected, {"A": a["cagr"], "B": b["cagr"]})
     base = {"A": a, "B": b}[selected]
     summary = {
         "source": market.source,
@@ -59,7 +68,21 @@ def development(market, cfg, root, full=True):
         "runs": runs,
     }
     if full:
+        crit = cfg.dev_criteria
+        tests = {}
+
+        def check(name, value, passed):
+            tests[name] = decision(name, bool(passed), value)
+
+        check("D1", base["cagr"], base["cagr"] >= crit["min_cagr"])
+        check("D2", base["max_drawdown"], base["max_drawdown"] <= crit["max_drawdown"])
+        excess = base.get("excess_vs_b1", float("-inf"))
+        check("D3", excess, excess >= crit["min_excess_vs_b1"])
+        worst = min(base["annual_returns"].values())
+        check("D7", worst, worst >= crit["worst_year_min_return"])
         b2 = test("B2", selected, style="B2")
+        excess_b2 = base["cagr"] - b2["cagr"]
+        check("D4", excess_b2, excess_b2 > crit["min_excess_vs_b2"])
         for style in ["price", "premium", "nocredit"]:
             test(style, selected, style=style)
         fr = test("frictionless", selected, "frictionless")
@@ -73,7 +96,7 @@ def development(market, cfg, root, full=True):
             simulate(market, zero, selected, pool_cache=cache), market, zero
         )
         stress = test("stress", selected, variant="stress")
-        crit = cfg.dev_criteria
+        check("D5", stress["cagr"], stress["cagr"] >= crit["stress_min_cagr"])
         passed = 0
         for i in range(1, 10):
             m = test(f"S{i}", selected, variant=f"S{i}")
@@ -81,15 +104,7 @@ def development(market, cfg, root, full=True):
                 m["cagr"] >= crit["sensitivity_pass_cagr"]
                 and m["max_drawdown"] <= crit["sensitivity_pass_max_drawdown"]
             )
-        tests = {
-            "D1": base["cagr"] >= crit["min_cagr"],
-            "D2": base["max_drawdown"] <= crit["max_drawdown"],
-            "D3": base.get("excess_vs_b1", float("-inf")) >= crit["min_excess_vs_b1"],
-            "D4": base["cagr"] - b2["cagr"] > crit["min_excess_vs_b2"],
-            "D5": stress["cagr"] >= crit["stress_min_cagr"],
-            "D6": passed >= crit["sensitivity_min_pass"],
-            "D7": min(base["annual_returns"].values()) >= crit["worst_year_min_return"],
-        }
+        check("D6", passed, passed >= crit["sensitivity_min_pass"])
         summary.update(
             criteria=tests,
             passed=all(tests.values()),

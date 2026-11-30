@@ -1,6 +1,6 @@
 """All historical joins are bounded by publication and effective session."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 import numpy as np
 import pandas as pd
@@ -10,10 +10,14 @@ from .strategy import PRIVATE_ISSUE
 from .v1_rules import attach_call_rules, disclosure_days
 
 
-def history(panel, records, by, value, output, effective=None, expiry=None):
+def history(
+    panel, records, by, value, output, effective=None, expiry=None, *, keep_known=False
+):
     """Revisions take effect on the later of publication and effective date."""
     if records.empty:
         panel[output] = np.nan
+        if keep_known:
+            panel[output + "_known"] = pd.NaT
         return panel
     records = records.copy()
     records["known"] = pd.to_datetime(records.available_date)
@@ -37,6 +41,8 @@ def history(panel, records, by, value, output, effective=None, expiry=None):
         expired = result.day > pd.to_datetime(result[expiry])
         result.loc[expired, output] = None
         result.drop(columns=expiry, inplace=True)
+    if keep_known:
+        return result.rename(columns={"known": output + "_known"})
     return result.drop(columns="known")
 
 
@@ -50,13 +56,24 @@ class Market:
     source: str
     rule_usage: dict | None = None
     settlement_terms: dict | None = None
+    notices: pd.DataFrame | None = None
+    restructuring: dict = field(default_factory=dict)
+    redemption_terms: dict = field(default_factory=dict)
+    redemption_resets: dict = field(default_factory=dict)
 
     def slice(self, day):
         return self.panel.xs(pd.Timestamp(day), level="day").copy()
 
 
-def build(store, cfg, until, single_day=False):
-    cutoff = cfg.guard(until).strftime("%Y%m%d")
+def build(store, cfg, until, single_day=False, *, holdout=False):
+    if holdout:
+        if single_day or pd.Timestamp(until).date() != cfg.backtest.holdout_end:
+            raise ValueError("留出期只允许构建完整的登记区间")
+        cutoff = cfg.backtest.holdout_end.strftime("%Y%m%d")
+        evaluation_start = cfg.backtest.holdout_start
+    else:
+        cutoff = cfg.guard(until).strftime("%Y%m%d")
+        evaluation_start = cfg.backtest.dev_start
     tables = store.tables()
 
     def read(api, since=""):
@@ -74,6 +91,11 @@ def build(store, cfg, until, single_day=False):
         raise ValueError("所选区间没有交易日")
     if single_day and sessions[-1] != pd.Timestamp(until):
         raise ValueError("所选日期非交易日或行情尚未同步")
+    if holdout and (
+        pd.Timestamp(evaluation_start) not in sessions
+        or sessions[-1].date() != cfg.backtest.holdout_end
+    ):
+        raise ValueError("交易日历未覆盖完整留出期")
     window_start = sessions[0].strftime("%Y%m%d")
     bonds = read("cb_basic")
     bars = read("cb_daily", window_start).rename(columns={"ts_code": "code"})
@@ -90,6 +112,9 @@ def build(store, cfg, until, single_day=False):
         + ["公告强赎"]
     )
     calls = calls[calls.is_call.isin(decisions)].copy() if len(calls) else calls
+    terminal = disclosure_days(read("terminal"), cfg.announcement_lag_days)
+    if len(terminal):
+        terminal = terminal[terminal.available_date.le(cutoff)].copy()
     if len(calls):
         calls = calls.sort_values(
             ["ts_code", "available_date", "ann_date"], kind="stable"
@@ -101,30 +126,43 @@ def build(store, cfg, until, single_day=False):
         )
         fields = ["call_date", "call_price_tax"]
         calls[fields] = calls.groupby([calls.ts_code, cycle])[fields].ffill()
-    # An announced redemption can settle after the security disappears from the exchange.
-    # Extend the valuation rows only with notices already public on the delisting date.
-    settlement_after_delist = {}
-    if not calls.empty:
-        delist = calls.ts_code.map(bonds.set_index("ts_code").delist_date)
-        known = calls[delist.notna() & (calls.available_date <= delist)].sort_values(
-            "available_date", kind="stable"
+    # Retain only the non-tradable valuation rows needed to carry an unsettled
+    # claim. Later notices can extend the ledger but cannot create a signal.
+    restructuring = disclosure_days(read("restructuring"), cfg.announcement_lag_days)
+    last_settlement = {}
+    payable_calls = (
+        calls[calls.is_call.isin(cfg.risk_events.exit_on_call_status + ["公告强赎"])]
+        if not calls.empty
+        else calls
+    )
+    for frame, date_field in (
+        (payable_calls, "call_date"),
+        (terminal, "event_date"),
+        (restructuring, "pay_date"),
+    ):
+        if frame.empty:
+            continue
+        active = frame[frame.available_date.le(cutoff)].copy()
+        dates = pd.concat(
+            [pd.to_datetime(active[date_field]), pd.to_datetime(active.available_date)],
+            axis=1,
         )
-        latest = known.drop_duplicates("ts_code", keep="last")
-        exit_status = cfg.risk_events.exit_on_call_status + ["公告强赎"]
-        settlement_after_delist = (
-            latest[latest.is_call.isin(exit_status)]
-            .set_index("ts_code")
-            .call_date.dropna()
-            .to_dict()
-        )
+        latest = dates.max(axis=1).groupby(active.ts_code).max()
+        for code, when in latest.items():
+            last_settlement[code] = max(
+                last_settlement.get(code, ""), when.strftime("%Y%m%d")
+            )
     blocks = []
     for row in bonds.itertuples():
         listed = pd.Timestamp(row.list_date)
         days = sessions[sessions >= listed]
+        # Keep a non-tradable valuation row after delisting for any security
+        # that could have been bought in this window. The eventual payment or
+        # default notice may arrive after the last published trading session.
         if pd.notna(row.delist_date):
             last = max(
                 row.delist_date,
-                settlement_after_delist.get(row.ts_code, row.delist_date),
+                last_settlement.get(row.ts_code, row.delist_date),
             )
             final_index = sessions.searchsorted(pd.Timestamp(last))
             final_session = (
@@ -179,6 +217,7 @@ def build(store, cfg, until, single_day=False):
         how="left",
         validate="1:1",
     )
+    panel.loc[panel.after_delist, "vol"] = 0
     panel.sort_values(["code", "day"], inplace=True)
     halts = disclosure_days(read("bond_halt"), cfg.announcement_lag_days).rename(
         columns={"ts_code": "code"}
@@ -219,8 +258,12 @@ def build(store, cfg, until, single_day=False):
         ("namechange", "issuer", "name", "stock_name", "start_date", "end_date"),
         ("index_member_all", "issuer", "l1_name", "industry", "in_date", "out_date"),
     ]:
-        records = calls if api == "cb_call" else read(api)
-        if api != "cb_call":
+        if api == "cb_call":
+            records = calls
+        elif api == "terminal":
+            records = terminal
+        else:
+            records = read(api)
             records = disclosure_days(
                 records,
                 cfg.announcement_lag_days,
@@ -231,7 +274,16 @@ def build(store, cfg, until, single_day=False):
             records = records.sort_values(
                 ["rating_date", "rating_com_name"], kind="stable"
             )
-        panel = history(panel, records, by, raw, col, eff, exp)
+        panel = history(
+            panel,
+            records,
+            by,
+            raw,
+            col,
+            eff,
+            exp,
+            keep_known=col in {"terminal_day", "redemption_day"},
+        )
     panel["rating"] = panel.rating.fillna(panel.issue_rating)
     # Before first published balance, issue size is known but conversions may have occurred.
     panel["remain_yi"] = pd.to_numeric(panel.remain_yuan) / 1e8
@@ -277,14 +329,19 @@ def build(store, cfg, until, single_day=False):
         pd.Series(sessions.to_series().shift().values, index=sessions)
     )
 
-    def due_on_session(values):
-        due = pd.to_datetime(values)
+    def due_on_session(field):
+        due = pd.to_datetime(panel[field])
+        # A delayed confirmation can first become known after the event.
+        # Book on the first session when both the due date and disclosure
+        # have passed. An announcement without a date is never itself due.
+        known = panel[field + "_known"]
+        due = due.mask(due.notna() & due.lt(known), known)
         return due.le(panel.day) & (due.gt(previous) | previous.isna())
 
     panel["redemption"] = panel.call_status.isin(
         cfg.risk_events.exit_on_call_status
-    ) & due_on_session(panel.redemption_day)
-    panel["terminal"] = due_on_session(panel.terminal_day)
+    ) & due_on_session("redemption_day")
+    panel["terminal"] = due_on_session("terminal_day")
     panel["stop_notice"] = (
         panel.stop_notice
         | panel.terminal_day.notna()
@@ -307,13 +364,13 @@ def build(store, cfg, until, single_day=False):
             raise ValueError("付息公告、登记日或支付日顺序错误")
     clauses = bonds.set_index("ts_code").rate_clause.to_dict()
     par = contracts.set_index("ts_code").par.to_dict() if not contracts.empty else {}
-    dev = panel[
-        panel.day.ge(pd.Timestamp(cfg.backtest.dev_start))
+    evaluated = panel[
+        panel.day.ge(pd.Timestamp(evaluation_start))
         & panel.public_issue
         & panel.call_coverage
     ]
     used = (
-        calls[calls.available_date.ge(cfg.backtest.dev_start.strftime("%Y%m%d"))]
+        calls[calls.available_date.ge(evaluation_start.strftime("%Y%m%d"))]
         if len(calls)
         else calls
     )
@@ -335,25 +392,29 @@ def build(store, cfg, until, single_day=False):
             ("decisions", "定向复查双源核实实施决定（券日）"),
         ]:
             usage[label] = int(batch[col])
-    if "call_ratio" in dev:
+    if "call_ratio" in evaluated:
         usage.update(
             {
-                "按默认比例计算（券）": dev.loc[
-                    dev.ratio_default & dev.conversion_active, "code"
+                "按默认比例计算（券）": evaluated.loc[
+                    evaluated.ratio_default & evaluated.conversion_active, "code"
                 ].nunique(),
-                "按条款比例计算（券）": dev.loc[
-                    ~dev.ratio_default & dev.conversion_active, "code"
+                "按条款比例计算（券）": evaluated.loc[
+                    ~evaluated.ratio_default & evaluated.conversion_active, "code"
                 ].nunique(),
-                "行情触发（次）": int(dev.call_trigger.sum()),
-                "行情满足强赎条件（券日）": int(dev.call_satisfied.sum()),
-                "无新决定的30日禁买（券日，含触发日）": int(dev.call_cooldown.sum()),
-                "转股价缺失致判定不明（券日）": int(dev.call_indeterminate.sum()),
+                "行情触发（次）": int(evaluated.call_trigger.sum()),
+                "行情满足强赎条件（券日）": int(evaluated.call_satisfied.sum()),
+                "无新决定的30日禁买（券日，含触发日）": int(
+                    evaluated.call_cooldown.sum()
+                ),
+                "转股价缺失致判定不明（券日）": int(evaluated.call_indeterminate.sum()),
             }
         )
     if len(evidence):
         usage.update(
             {
-                k: int((dev.session_rule == v).sum())
+                k.replace("开发期", "留出期") if holdout else k: int(
+                    (evaluated.session_rule == v).sum()
+                )
                 for k, v in [
                     ("按停止交易日标记（开发期券日）", "structured_stop"),
                     ("双源无成交（开发期券日）", "two_sources_no_trade"),
@@ -381,6 +442,91 @@ def build(store, cfg, until, single_day=False):
         usage,
     )
     m.settlement_terms = {c: (clauses.get(c), p) for c, p in par.items()}
+    if not calls.empty:
+        released = calls[calls.is_call.isin(cfg.universe.clear_on_call_status)]
+        m.redemption_resets = {
+            code: pd.DatetimeIndex(pd.to_datetime(rows.available_date)).sort_values()
+            for code, rows in released.groupby("ts_code")
+        }
+    for attribute, plans in (
+        ("restructuring", restructuring),
+        (
+            "redemption_terms",
+            disclosure_days(read("redemption_terms"), cfg.announcement_lag_days),
+        ),
+    ):
+        if plans.empty:
+            continue
+        plans = plans[plans.available_date.le(cutoff)].copy()
+        for col in ["available_date", "pay_date"]:
+            if col in plans:
+                plans[col] = pd.to_datetime(plans[col])
+        setattr(
+            m,
+            attribute,
+            {
+                code: rows.sort_values("available_date").set_index("available_date")
+                for code, rows in plans.groupby("ts_code")
+            },
+        )
+    if holdout:
+        notices = []
+        for frame, status, event, categories, source in (
+            (
+                calls,
+                "is_call",
+                "call_date",
+                {"公告实施强赎": "强赎", "公告强赎": "强赎", "公告到期赎回": "到期"},
+                "cb_call",
+            ),
+            (
+                terminal,
+                "kind",
+                "event_date",
+                {
+                    "default": "违约",
+                    "redemption": "赎回摘牌",
+                    "delisting": "摘牌",
+                    "restructuring": "重整清偿",
+                },
+                "terminal",
+            ),
+        ):
+            if not frame.empty:
+                rows = (
+                    frame.loc[
+                        frame[status].isin(categories),
+                        ["ts_code", "ann_date", "available_date", event, status],
+                    ]
+                    .rename(
+                        columns={
+                            "ts_code": "code",
+                            event: "event_date",
+                            status: "status",
+                        }
+                    )
+                    .copy()
+                )
+                for col in ["ann_date", "available_date", "event_date"]:
+                    rows[col] = pd.to_datetime(rows[col])
+                rows["category"] = rows.status.map(categories)
+                rows["source"] = source
+                notices.append(rows)
+        m.notices = (
+            pd.concat(notices, ignore_index=True)
+            if notices
+            else pd.DataFrame(
+                columns=[
+                    "code",
+                    "ann_date",
+                    "available_date",
+                    "event_date",
+                    "status",
+                    "category",
+                    "source",
+                ]
+            )
+        )
     return m
 
 
