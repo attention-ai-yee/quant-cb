@@ -1,0 +1,178 @@
+{
+  "admitted": false,
+  "data_hash": "01e4734d6412c519742173bfcf5fc3bf2c07d1cb3cde06c7fc1cbc78baf1ac4e",
+  "model_config_hash": "51249b88507619f6e033c1885ad67f703f04578b34c951926e66c01ee88ce7a8",
+  "model_config": {
+    "enabled": false,
+    "label": "next_rebalance_open_to_open_rank",
+    "features": {
+      "valuation": [
+        "price",
+        "premium",
+        "bond_premium",
+        "val_dev"
+      ],
+      "trend": [
+        "stk_ret_20d",
+        "stk_ret_60d"
+      ],
+      "risk": [
+        "stk_vol_60d",
+        "rating_num",
+        "years_left"
+      ],
+      "size_liquidity": [
+        "log_size",
+        "turnover_20d"
+      ]
+    },
+    "val_dev": {
+      "y": "ln_price_over_parity",
+      "regressors": [
+        "ln_parity",
+        "years_left",
+        "rating_num",
+        "stk_vol_60d"
+      ],
+      "winsorize": [
+        0.01,
+        0.99
+      ],
+      "min_bonds": 50
+    },
+    "missing_fill": 0.5,
+    "max_missing_share": 0.05,
+    "lgbm": {
+      "objective": "regression",
+      "learning_rate": 0.05,
+      "n_estimators": 300,
+      "num_leaves": 15,
+      "max_depth": 4,
+      "min_data_in_leaf": 200,
+      "feature_fraction": 0.8,
+      "bagging_fraction": 0.8,
+      "bagging_freq": 1,
+      "lambda_l2": 1.0,
+      "seed": 42,
+      "deterministic": true
+    },
+    "ridge_alpha": 1.0,
+    "walk_forward_test_years": [
+      2021,
+      2022,
+      2023
+    ],
+    "adopt_min_excess_vs_v1": 0.03,
+    "adopt_min_tstat": 1.5,
+    "adopt_max_extra_drawdown": 0.03,
+    "adopt_min_rank_ic": 0.03,
+    "adopt_min_positive_ic_share": 0.55
+  },
+  "folds": [
+    {
+      "year": 2021,
+      "first": "2021-01-08",
+      "train": 8972,
+      "purged": 257,
+      "predict": 9113
+    },
+    {
+      "year": 2022,
+      "first": "2022-01-07",
+      "train": 18175,
+      "purged": 164,
+      "predict": 11147
+    },
+    {
+      "year": 2023,
+      "first": "2023-01-06",
+      "train": 29233,
+      "purged": 250,
+      "predict": 13686
+    }
+  ],
+  "metrics": {
+    "v1": {
+      "cagr": 0.13084970887122171,
+      "drawdown": 0.10433359611386062,
+      "weekly_excess_t": null,
+      "rank_ic": {
+        "mean": 0.03953858092229306,
+        "t": 2.806408624705225,
+        "positive_share": 0.5733333333333334,
+        "measured_weeks": 150,
+        "labelled_weeks": 150
+      }
+    },
+    "Ridge": {
+      "cagr": 0.12910375179429767,
+      "drawdown": 0.09145364522999966,
+      "weekly_excess_t": -0.11439623286840168,
+      "rank_ic": {
+        "mean": 0.08402835705125265,
+        "t": 5.819023403377641,
+        "positive_share": 0.6733333333333333,
+        "measured_weeks": 150,
+        "labelled_weeks": 150
+      }
+    },
+    "LightGBM": {
+      "cagr": 0.12303638627601443,
+      "drawdown": 0.08881958824574054,
+      "weekly_excess_t": -0.26383217053111513,
+      "rank_ic": {
+        "mean": 0.07117007100812638,
+        "t": 7.3361599733588925,
+        "positive_share": 0.7266666666666667,
+        "measured_weeks": 150,
+        "labelled_weeks": 150
+      }
+    }
+  },
+  "gates": {
+    "年化超额": {
+      "value": -0.007813322595207284,
+      "op": ">=",
+      "limit": 0.03,
+      "pass": false
+    },
+    "周度超额 t 值": {
+      "value": -0.26383217053111513,
+      "op": ">=",
+      "limit": 1.5,
+      "pass": false
+    },
+    "额外最大回撤": {
+      "value": -0.015514007868120072,
+      "op": "<=",
+      "limit": 0.03,
+      "pass": true
+    },
+    "Rank IC 均值": {
+      "value": 0.07117007100812638,
+      "op": ">=",
+      "limit": 0.03,
+      "pass": true
+    },
+    "Rank IC 正值占比": {
+      "value": 0.7266666666666667,
+      "op": ">=",
+      "limit": 0.55,
+      "pass": true
+    }
+  },
+  "missing_alerts": {
+    "val_dev": {
+      "sessions": 5,
+      "maximum": 1.0
+    }
+  },
+  "compared_with": "development-f0cd5898caad.json",
+  "code_commit": "5f95e55211f71b1c2de2aba4d5ae4785fe351539",
+  "versions": {
+    "lightgbm": "4.6.0",
+    "scikit-learn": "1.7.0",
+    "pandas": "2.3.3",
+    "numpy": "2.5.5"
+  }
+}

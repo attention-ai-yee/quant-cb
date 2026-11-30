@@ -9,8 +9,8 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from quant_cb.config import load
 from quant_cb import corrections
+from quant_cb.config import load
 from quant_cb.model_v2 import evaluate_development
 from quant_cb.store import Store
 

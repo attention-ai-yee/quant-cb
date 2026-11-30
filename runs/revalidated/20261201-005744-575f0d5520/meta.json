@@ -1,0 +1,35 @@
+{
+  "created": "2026-11-30T16:57:44.751529+00:00",
+  "source": "Tushare / AKShare / 发行人公告，付息来源：发行条款推算",
+  "score": "A",
+  "mode": "real",
+  "style": "price",
+  "costs": {
+    "slippage": 0.001,
+    "commission_rate": {
+      "SH": 0.0002,
+      "SZ": 0.001
+    },
+    "min_commission_yuan": 1.0
+  },
+  "b2_definition": null,
+  "variant": "default",
+  "command": [
+    "scripts/revalidate_development.py",
+    "run"
+  ],
+  "config_hash": "4383fb1a01040b7465673f1b80b8ddbe5d5a8bb804ac875df2e17290942ed704",
+  "data_config_hash": "7f4d8f82fb6d8317b366dd4d49d73bce401a0d5ba74ca3d9b1ded46e79fee005",
+  "data_hash": "01e4734d6412c519742173bfcf5fc3bf2c07d1cb3cde06c7fc1cbc78baf1ac4e",
+  "git": "5f95e55211f71b1c2de2aba4d5ae4785fe351539",
+  "source_hash": "49c1c0512dd41d1ad975640ef334c58e4b97b01d72c96f8971fa28bf3626fada",
+  "packages": {
+    "quant-cb": "0.1.0",
+    "pandas": "2.3.3",
+    "numpy": "2.5.5",
+    "duckdb": "2.0.1",
+    "pyarrow": "26.0.1",
+    "pydantic": "2.14.4",
+    "matplotlib": "3.11.2"
+  }
+}

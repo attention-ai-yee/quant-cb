@@ -1,0 +1,2 @@
+﻿day,code,kind,amount,principal_per_bond,interest_per_bond,principal_source,interest_source,treatment,diagnosis,estimated_date,estimated_price,restructuring_price_estimated,net_per_bond_estimate,settled_bonds
+2021-04-27,128012.SZ,redemption_failure,2054.686,,,,,持有至赎回/到期结算,,False,False,False,,
