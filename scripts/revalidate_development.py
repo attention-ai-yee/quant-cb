@@ -137,6 +137,19 @@ def compare_inputs(old, new, cutoff):
         summary.append(
             delta("effective_coupon", TABLES["coupon"][1], *schedules, writer)
         )
+        covered = []
+        keys = ["api", "start", "end"]
+        for s in (old, new):
+            spans = set()
+            for api, params in s.db.execute(
+                "select api,params from requests where api in ('cb_call','terminal','coupon')"
+            ).fetchall():
+                p = json.loads(params)
+                start, end = p.get("start_date"), p.get("end_date")
+                if start and end and start <= cutoff:
+                    spans.add((api, start, min(end, cutoff)))
+            covered.append(pd.DataFrame(sorted(spans), columns=keys))
+        summary.append(delta("snapshot_coverage", keys, *covered, writer))
     pd.DataFrame(
         summary,
         columns=["table", "old_rows", "new_rows", "removed", "added", "modified"],

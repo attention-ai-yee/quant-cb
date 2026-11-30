@@ -1,0 +1,4 @@
+ts_code,ann_date,pay_date,claim_per_bond,cash_limit_yuan,cash_per_bond_net,cash_per_bond_estimate,estimate_method,principal_per_bond,interest_per_bond
+127033.SZ,20260211,20260212,100.63,50315,,100.5040,ordinary_interest_tax_20pct,100,0.63
+113578.SH,20240122,20240126,,50500,,,,,
+128114.SZ,20240131,20240131,100.14,100000,,,,100,0.14

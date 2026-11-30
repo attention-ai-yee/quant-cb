@@ -28,18 +28,23 @@ def main():
         tmp = dest.with_suffix(".init")
         shutil.copyfile(src, tmp)
         tmp.replace(dest)
-    store = Store(root)
+    store = Store(root, read_only=action == "audit")
     try:
         if action == "sync":
             missing = sync(store, cfg, start, end, audit_window=True)
             if missing:
                 raise SystemExit("\n".join(missing))
         elif action == "import-evidence":
+            from development_terminal import import_cash_components, import_development
             from window_events import import_events
             from window_gaps import import_gaps
+            from window_terminal import import_terminal
 
             import_events(store)
             import_gaps(store)
+            import_terminal(store)
+            import_development(store)
+            import_cash_components(store)
         else:
             checks = audit(
                 store, cfg, Path("docs/window_audit.md"), window=(start, end)
