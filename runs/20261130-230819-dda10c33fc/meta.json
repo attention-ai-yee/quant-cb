@@ -1,0 +1,39 @@
+{
+  "created": "2026-11-30T15:08:19.084260+00:00",
+  "source": "Tushare / AKShare / 发行人公告，付息来源：发行条款推算",
+  "score": "B",
+  "mode": "real",
+  "style": "v1",
+  "costs": {
+    "slippage": 0.001,
+    "commission_rate": {
+      "SH": 0.0002,
+      "SZ": 0.001
+    },
+    "min_commission_yuan": 1.0
+  },
+  "b2_definition": null,
+  "variant": "default",
+  "command": [
+    "G:\\repo\\quant-cb\\.venv\\Scripts\\quant-cb",
+    "sensitivity",
+    "--period",
+    "dev",
+    "--out",
+    "runs"
+  ],
+  "config_hash": "4383fb1a01040b7465673f1b80b8ddbe5d5a8bb804ac875df2e17290942ed704",
+  "data_config_hash": "7f4d8f82fb6d8317b366dd4d49d73bce401a0d5ba74ca3d9b1ded46e79fee005",
+  "data_hash": "4ff5430d41f0ab37312173ef75741e8d5e0208abab175be648e7f5903c3c4248",
+  "git": "e209e24a184e1be52edf3728c2c83050e1fefc43",
+  "source_hash": "bb415891926f8576dadf7dd3ca84ded7c4003edd66635b19f5babceb28f29ff0",
+  "packages": {
+    "quant-cb": "0.1.0",
+    "pandas": "2.3.3",
+    "numpy": "2.5.5",
+    "duckdb": "2.0.1",
+    "pyarrow": "26.0.1",
+    "pydantic": "2.14.4",
+    "matplotlib": "3.11.2"
+  }
+}

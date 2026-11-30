@@ -31,17 +31,33 @@ def covers(store, api, lo, hi, ledger=False):
     return cursor > pd.Timestamp(hi)
 
 
-def audit(store, cfg, path=Path("docs/data_audit.md")):
+def audit(store, cfg, path=Path("docs/data_audit.md"), *, window=None):
     p = cfg.backtest
-    start, end = (
-        p.data_start.strftime("%Y%m%d"),
-        cfg.guard(p.dev_end).strftime("%Y%m%d"),
-    )
+    bounds = window or (p.data_start, cfg.guard(p.dev_end))
+    if window and bounds != (p.holdout_start, p.holdout_end):
+        raise ValueError("独立审计仅接受配置中的完整区间")
+    start, end = (day.strftime("%Y%m%d") for day in bounds)
     rules = settings()
     tables = store.tables()
 
     def get(api):
-        return store.read(api, end) if api in tables else pd.DataFrame()
+        since = (
+            start
+            if window
+            and api
+            in {
+                "cb_daily",
+                "index_daily",
+                "daily",
+                "adj_factor",
+                "suspend_d",
+                "cb_session_check",
+                "cb_call",
+                "cb_disclosure_clock",
+            }
+            else ""
+        )
+        return store.read(api, end, since) if api in tables else pd.DataFrame()
 
     bars, basic, cal, call, coupon = (
         get(t) for t in ["cb_daily", "cb_basic", "trade_cal", "cb_call", "coupon"]
@@ -147,6 +163,28 @@ def audit(store, cfg, path=Path("docs/data_audit.md")):
         bool(has_dead) and not unknown_bonds,
         f"开发期退市且保留行情 {len(has_dead)} 只，行情中缺少基础信息的白名单券 {len(unknown_bonds)} 只；留出期案例尚未检查",
     )
+    if window:
+        ref = (
+            bars.loc[
+                (bars.ts_code == "110072.SH") & (bars.trade_date == "20240621"), "close"
+            ]
+            if len(bars)
+            else []
+        )
+        close = float(ref.iloc[0]) if len(ref) == 1 else None
+        checks["A3"] = (
+            bool(has_dead)
+            and not unknown_bonds
+            and close is not None
+            and abs(close - 57.54) <= 0.005,
+            f"区间内退市且保留行情 {len(has_dead)} 只，缺基础信息 {len(unknown_bonds)} 只；广汇转债 2024-06-21 收盘 {close} 元，设计文档参考 57.54 元",
+        )
+        reference_count = int(counts.get("20240624", 0))
+        checks["A2"] = (
+            checks["A2"][0] and reference_count == 533,
+            checks["A2"][1]
+            + f" 2024-06-24 全表成交 {reference_count} 只，设计文档参考 533 只。",
+        )
     impl = (
         call[call.is_call.isin(cfg.risk_events.exit_on_call_status + ["公告强赎"])]
         if len(call)
@@ -222,6 +260,39 @@ def audit(store, cfg, path=Path("docs/data_audit.md")):
         and not unmapped,
         f"发行条款及转股期覆盖 {len(expected & contract_ok)}/{len(expected)} 只，实施与不强赎按披露入账，缺失预警按行情计算。已知结算日且公告早于最后成交日 {verified_calls} 条，同日决定冲突 {ambiguous} 组，未映射状态 {unmapped}",
     )
+    if window:
+        cases = []
+        for name, code, month in (
+            ("盈峰转债", "127024.SZ", "202605"),
+            ("富春转债", "111005.SH", "202605"),
+            ("银微转债", "118011.SH", "202607"),
+        ):
+            last = (
+                active.loc[active.ts_code.eq(code), "trade_date"].max()
+                if len(active)
+                else None
+            )
+            days = (
+                impl.loc[
+                    impl.ts_code.eq(code)
+                    & impl.is_call.isin(["公告实施强赎", "公告强赎"]),
+                    "ann_date",
+                ]
+                if len(impl)
+                else pd.Series(dtype=str)
+            )
+            valid = (
+                days[days.lt(last)]
+                if isinstance(last, str) and last.startswith(month)
+                else days.iloc[:0]
+            )
+            cases.append((name, valid.min() if len(valid) else None, last))
+        checks["A5"] = (
+            checks["A5"][0] and all(row[1] is not None for row in cases),
+            checks["A5"][1]
+            + "。实施披露/最后成交 "
+            + "，".join(f"{n} {d}/{last}" for n, d, last in cases),
+        )
     coupon, coupon_source = coupon_inputs(store, basic, cal, end)
     samples = []
     if len(coupon) and len(bars):
@@ -393,6 +464,10 @@ def audit(store, cfg, path=Path("docs/data_audit.md")):
                 elif not known_gap and key not in confirmed:
                     unresolved.add(key)
     scope_ok = bool(expected and sessions) and not unresolved
+    if window:
+        pd.DataFrame(sorted(unresolved), columns=["ts_code", "trade_date"]).to_csv(
+            path.with_suffix(".unresolved.csv"), index=False
+        )
     checks["A7"] = (
         available == required
         and bad_price == 0
@@ -403,19 +478,56 @@ def audit(store, cfg, path=Path("docs/data_audit.md")):
     )
     digest = store.snapshot(end)
     checks["A8"] = (bool(tables - {"requests"}), digest)
+    if window:
+        from .store import TABLES
+
+        inventory = []
+        for table in sorted(tables & TABLES.keys()):
+            row = store.db.execute(
+                f'select count(*),min(available_date),max(available_date) from "{table}" where available_date<=?',
+                [end],
+            ).fetchone()
+            inventory.append((table, *row))
+        pd.DataFrame(
+            inventory, columns=["table", "rows", "first_available", "last_available"]
+        ).to_csv(path.with_suffix(".inventory.csv"), index=False)
+        checks["A8"] = (
+            bool(sessions)
+            and start in sessions
+            and end in sessions
+            and not missing_days,
+            digest,
+        )
     for k in ("A1", "A4"):
         checks.setdefault(k, (False, "缺少有效行情"))
     lines = [
-        "# 开发期数据审计",
+        "# 独立数据审计 A1–A8" if window else "# 开发期数据审计",
         "",
         f"区间 {start} 至 {end}。",
-        f"原始行情 {len(bars):,} 行，有成交 {len(active):,} 行。",
+        f"{'核验后行情' if window else '原始行情'} {len(bars):,} 行，有成交 {len(active):,} 行。",
         "",
         "| 检查 | 结果 | 证据 |",
         "|---|---|---|",
     ]
     for k, (ok, detail) in sorted(checks.items()):
         lines.append(f"| {k} | {'PASS' if ok else 'BLOCKED'} | {detail} |")
+    if window:
+        lines += [
+            "",
+            (
+                "A1–A7 检查新增区间。A8 对独立库中截至截止日的全部规范化数据、覆盖记录和适用票息修订计算 SHA-256，包含开发期历史。"
+                f"[逐表行数和日期范围]({path.with_suffix('.inventory.csv').name})。A8 记录版本，数据缺口按相应检查项披露。"
+            ),
+        ]
+        if path.parent.resolve() == Path("docs").resolve():
+            lines += [
+                "",
+                (
+                    "[A1 和 A4 逐项复核](presign/window_quote_exceptions.md) · "
+                    "[A5 公告与条款核验](presign/window_events.md) · "
+                    "[A7 缺行情和停牌核验](presign/window_gap_summary.md)"
+                ),
+            ]
     lines += [
         "",
         "## 行情覆盖",

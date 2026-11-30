@@ -17,6 +17,7 @@ TABLES = {
     "cb_contract": ("list_date", ["ts_code"]),
     "cb_session_check": ("trade_date", ["ts_code", "trade_date"]),
     "cb_daily_fix": ("trade_date", ["ts_code", "trade_date"]),
+    "cb_daily_supplement": ("trade_date", ["ts_code", "trade_date"]),
     "cb_disclosure_clock": ("ann_date", ["ts_code", "ann_date", "is_call"]),
     "v1_retry_summary": ("asof", ["asof"]),
     "cb_daily": ("trade_date", ["ts_code", "trade_date"]),
@@ -157,6 +158,13 @@ class Store:
         if api != "cb_daily":
             return frame
         frame = corrected_bars(frame)
+        if "cb_daily_supplement" in self.tables():
+            extra = self.read("cb_daily_supplement", until, since)
+            if not extra.empty:
+                keys = TABLES[api][1]
+                if not frame.merge(extra[keys], on=keys).empty:
+                    raise ValueError("供应商现已补齐外部补录的券日，须复核两份行情")
+                frame = pd.concat([frame, extra], ignore_index=True).sort_values(keys)
         if "cb_daily_fix" in self.tables() and not frame.empty:
             keys = TABLES[api][1]
             fixes = self.read("cb_daily_fix", until, since).set_index(keys)

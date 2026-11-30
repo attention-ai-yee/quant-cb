@@ -1,0 +1,27 @@
+{
+  "bonds": 823,
+  "em_archived": 823,
+  "cn_windows": {
+    "bond_category": 108,
+    "delist_cb": 108,
+    "delist_convertible": 108,
+    "redemption": 108,
+    "resume_cb": 108,
+    "stop_trading": 108,
+    "suspend_cb": 108,
+    "suspend_convertible": 108
+  },
+  "notices": 7870,
+  "paired": 5833,
+  "cn_unpaired": 383,
+  "exits": 278,
+  "last_trade_agrees": 275,
+  "delist_agrees": 275,
+  "no_trade_intervals": 386,
+  "no_trade_sessions": 3213,
+  "partial": {
+    "cb_call": 272,
+    "bond_halt": 257,
+    "terminal": 4
+  }
+}

@@ -1,0 +1,27 @@
+{
+  "created": "2026-11-30T11:19:44.533439+00:00",
+  "source": "合成样本（仅供功能验证）",
+  "score": "A",
+  "mode": "real",
+  "style": "B2",
+  "variant": "default",
+  "command": [
+    "G:\\repo\\quant-cb\\.venv\\Scripts\\quant-cb",
+    "demo",
+    "--full"
+  ],
+  "config_hash": "c120a33c70ef47d38c9a9d5d27da2e3c1f39971dcea643667bf5cb7b6711212d",
+  "data_config_hash": "7f4d8f82fb6d8317b366dd4d49d73bce401a0d5ba74ca3d9b1ded46e79fee005",
+  "data_hash": "62ea74632cb4a88e960c0efa6edef5bbfd4d81ee535609bac38e5a19b33f214b",
+  "git": "HEAD",
+  "source_hash": "d3ca8eb4b46817c324b5972e891b4cbbcc4fa93afdf4a88a28ab75bb5c78b0bc",
+  "packages": {
+    "quant-cb": "0.1.0",
+    "pandas": "2.3.3",
+    "numpy": "2.5.5",
+    "duckdb": "2.0.1",
+    "pyarrow": "26.0.1",
+    "pydantic": "2.14.4",
+    "matplotlib": "3.11.2"
+  }
+}

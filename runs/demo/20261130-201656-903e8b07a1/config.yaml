@@ -1,0 +1,182 @@
+version: '0.2'
+strategy:
+  name: robust_double_low_v1
+  score_candidates:
+    A: double_low_classic
+    B: double_low_quantile
+  score_selected: null
+  quantile_weights:
+    price: 0.5
+    premium: 0.5
+  selection_rule:
+    min_cagr_gain_b_over_a: 0.01
+    max_drawdown_worse_b_vs_a: 0.0
+  n_target: 15
+  k_exit: 30
+  max_lots_per_bond: 2
+  rebalance_freq: weekly
+  max_bonds_per_industry: 15
+  max_bonds_per_issuer: 1
+  industry_classification: sw_l1
+universe:
+  sh_prefixes:
+  - '110'
+  - '111'
+  - '113'
+  - '118'
+  sz_prefixes:
+  - '123'
+  - '127'
+  - '128'
+  include_star: true
+  min_listed_days: 10
+  price_min: 90.0
+  price_max: 130.0
+  min_remain_size_yi: 0.5
+  min_avg_amount_20d_wan: 500.0
+  min_stock_price: 2.0
+  min_rating: A+
+  rating_order:
+  - AAA
+  - AA+
+  - AA
+  - AA-
+  - A+
+  - A
+  - A-
+  - BBB+
+  - BBB
+  - BBB-
+  - BB+
+  - BB
+  - BB-
+  - B+
+  - B
+  - B-
+  - CCC
+  - CC
+  - C
+  min_years_to_maturity: 0.5
+  near_maturity_years: 1.0
+  near_maturity_min_price: 100.0
+  block_new_on_call_status:
+  - 已满足强赎条件
+  - 公告提示强赎
+  - 公告实施强赎
+  - 公告到期赎回
+  clear_on_call_status:
+  - 公告不强赎
+risk_events:
+  exit_on_call_status:
+  - 公告实施强赎
+  - 公告到期赎回
+  exit_stock_price_below: 1.5
+  exit_rating_below: A+
+  exit_stock_name_patterns:
+  - ST
+  - 退
+execution:
+  capital_yuan: 20000.0
+  lot_bonds: 10
+  fill_price: next_open
+  slippage: 0.001
+  commission_rate: 0.0001
+  min_commission_yuan: 1.0
+  coupon_tax_rate: 0.2
+  cash_rate: 0.0
+  recovery_rate_on_default: 0.0
+  price_limit_pct: 0.2
+  sell_fails_at_limit_down: true
+backtest:
+  data_start: '2018-10-01'
+  dev_start: '2019-01-02'
+  dev_end: '2023-12-29'
+  holdout_start: '2024-01-02'
+  holdout_end: '2026-11-27'
+  benchmark_index: 000832.CSI
+  exposure_equity_index: 中证全指（代码以 index_basic 查询结果为准）
+  modes:
+  - real
+  - frictionless
+stress:
+  slippage: 0.003
+  min_commission_yuan: 5.0
+  recovery_rate_on_default: 0.5
+  cash_rate: 0.015
+dev_criteria:
+  min_cagr: 0.1
+  max_drawdown: 0.25
+  min_excess_vs_b1: 0.04
+  min_excess_vs_b2: 0.0
+  stress_min_cagr: 0.08
+  sensitivity_min_pass: 7.0
+  sensitivity_pass_cagr: 0.08
+  sensitivity_pass_max_drawdown: 0.3
+  worst_year_min_return: -0.15
+holdout_criteria:
+  min_cagr: 0.06
+  max_drawdown: 0.25
+  min_excess_vs_b1: 0.02
+  max_top5_profit_share: 0.5
+  max_held_into_redemption: 0.0
+live:
+  limit_offset: 0.005
+  urgent_limit_offset: 0.02
+  review_drawdown: 0.15
+  stop_drawdown: 0.25
+  sleeve_cap_pct_of_investable: 0.1
+model_v2:
+  enabled: false
+  label: next_rebalance_open_to_open_rank
+  features:
+    valuation:
+    - price
+    - premium
+    - bond_premium
+    - val_dev
+    trend:
+    - stk_ret_20d
+    - stk_ret_60d
+    risk:
+    - stk_vol_60d
+    - rating_num
+    - years_left
+    size_liquidity:
+    - log_size
+    - turnover_20d
+  val_dev:
+    y: ln_price_over_parity
+    regressors:
+    - ln_parity
+    - years_left
+    - rating_num
+    - stk_vol_60d
+    winsorize:
+    - 0.01
+    - 0.99
+    min_bonds: 50
+  missing_fill: 0.5
+  max_missing_share: 0.05
+  lgbm:
+    objective: regression
+    learning_rate: 0.05
+    n_estimators: 300
+    num_leaves: 15
+    max_depth: 4
+    min_data_in_leaf: 200
+    feature_fraction: 0.8
+    bagging_fraction: 0.8
+    bagging_freq: 1
+    lambda_l2: 1.0
+    seed: 42
+    deterministic: true
+  ridge_alpha: 1.0
+  walk_forward_test_years:
+  - 2021
+  - 2022
+  - 2023
+  adopt_min_excess_vs_v1: 0.03
+  adopt_min_tstat: 1.5
+  adopt_max_extra_drawdown: 0.03
+  adopt_min_rank_ic: 0.03
+  adopt_min_positive_ic_share: 0.55

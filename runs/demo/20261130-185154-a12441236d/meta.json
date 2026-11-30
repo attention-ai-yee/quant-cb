@@ -1,0 +1,17 @@
+{
+  "created": "2026-11-30T10:51:54.707512+00:00",
+  "source": "合成样本（仅供功能验证）",
+  "score": "A",
+  "mode": "real",
+  "style": "v1",
+  "variant": "S6",
+  "command": [
+    "G:\\repo\\quant-cb\\.venv\\Scripts\\quant-cb",
+    "demo",
+    "--full"
+  ],
+  "config_hash": "b7883f8dc844c6a40560524f01a9cc26978f4e48370dc637dec417bb210c5c7c",
+  "data_hash": "9dd7db4f1b4a39b56cfdf0f54fc92f33241672fdc39aa0d65ae1adbcbe2bb16f",
+  "git": "HEAD",
+  "source_hash": "15f74e83c43b8c65a2eab50b88917cf78ad51ee6c995f536bd600fe41504a9bb"
+}

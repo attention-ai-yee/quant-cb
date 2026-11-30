@@ -1,0 +1,37 @@
+# 可转债开发期研究报告
+
+数据来源 **合成样本（仅供功能验证）**。区间 2019-01-02 至 2019-02-15。
+
+候选 A，模式 real，组合 v1，变体 S3。
+
+| 指标 | 数值 |
+|---|---|
+| cagr | 0.03811 |
+| max_drawdown | 0.00165 |
+| volatility | 0.00854 |
+| sharpe | 4.38240 |
+| sharpe_after_cash | 2.62684 |
+| annual_turnover | 5.66433 |
+| average_cash_share | 0.11732 |
+| redemption_failures | 1.00000 |
+| trading_days | 33.00000 |
+| final_nav | 20098.20938 |
+| top5_profit_share | 0.80106 |
+| b1_cagr | 0.02380 |
+| beta_b1 | -0.31739 |
+| excess_vs_b1 | 0.01431 |
+| weekly_excess_t | 0.60648 |
+| equity_cagr | 0.02380 |
+| beta_equity | -0.31739 |
+
+![净值与风险](performance.png)
+
+## 风险暴露
+
+[周度加权均价、溢价率和期限](weekly_exposure.csv) · [行业](industry_exposure.csv) · [评级](rating_exposure.csv) · [期限](years_left_exposure.csv)
+
+[事件与跌破价格下限后的收益](exit_followup.csv) · [按余额分组的开盘到开盘价格收益](size_groups.csv)
+
+配置 SHA-256 `161b59b1c128dcd25a0d6089530a607f75385b4fc5baa5e15c765dc0d8c4291d`  
+数据 SHA-256 `9dd7db4f1b4a39b56cfdf0f54fc92f33241672fdc39aa0d65ae1adbcbe2bb16f`  
+代码 `HEAD`，源码 SHA-256 `15f74e83c43b8c65a2eab50b88917cf78ad51ee6c995f536bd600fe41504a9bb`

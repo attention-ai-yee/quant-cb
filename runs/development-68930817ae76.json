@@ -1,0 +1,18 @@
+{
+  "source": "Tushare / AKShare / 发行人公告，付息来源：发行条款推算",
+  "config_hash": "686c7d4d097ed3af2f8c889dda0e08d7bc9906ebafa2b1d054698f8fdf55f506",
+  "data_hash": "7492b8671b91a5c70a96a07c57cf778e6c76c0a452a8360e6b6f6b3d7d694cda",
+  "selected": "A",
+  "runs": {
+    "A": {
+      "run": "20261130-222327-3ca70b6296",
+      "cagr": 0.18186634571146176,
+      "max_drawdown": 0.1841928714734713
+    },
+    "B": {
+      "run": "20261130-222333-8a3e5cb897",
+      "cagr": 0.19378706851089822,
+      "max_drawdown": 0.19394175353421161
+    }
+  }
+}

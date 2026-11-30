@@ -50,11 +50,11 @@ def bonds():
     return df[instrument_mask(df, cfg.universe)].copy()
 
 
-def archive_bond(job):
+def archive_bond(job, *, root=ROOT, since_date=None):
     row, end = job
     code = row.ts_code.split(".")[0]
-    since = str(pd.Timestamp(row.list_date).date())
-    path = ROOT / "em_bonds" / end / (row.ts_code + ".json")
+    since = max(str(pd.Timestamp(row.list_date).date()), since_date or "")
+    path = root / "em_bonds" / end / (row.ts_code + ".json")
     if path.exists():
         return
     params = {

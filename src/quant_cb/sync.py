@@ -11,8 +11,13 @@ def settings():
     return yaml.safe_load(Path("config/data.yaml").read_text(encoding="utf8"))
 
 
-def sync(store, cfg, since, until, refresh=False):
-    start, end = cfg.guard(since), cfg.guard(until)
+def sync(store, cfg, since, until, refresh=False, *, audit_window=False):
+    if audit_window:
+        start, end = cfg.backtest.holdout_start, cfg.backtest.holdout_end
+        if (since, until) != (start, end):
+            raise ValueError("独立数据审计须使用配置中的完整验证区间")
+    else:
+        start, end = cfg.guard(since), cfg.guard(until)
     if start > end:
         raise ValueError("起始日期晚于结束日期")
     first, last = (d.strftime("%Y%m%d") for d in (start, end))
