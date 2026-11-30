@@ -1,0 +1,8 @@
+# 接口调用间隔（秒）。原始分页结果合并后按请求归档。
+request_interval: 0.32
+equity_index: "000985.CSI"
+# 第 8.4 节审计口径
+vwap_tolerance: 0.01
+premium_tolerance_pp: 0.5
+premium_bad_share: 0.01
+coupon_sample_size: 20

@@ -1,0 +1,2 @@
+table,ts_code,date,field,provider_value,verified_value,source,second_source,second_value,second_decimals
+cb_daily,110046.SH,20190724,amount,3768.5687,4768.5687,"https://yunhq.sse.com.cn:32042/v1/sh1/dayk/110046?select=date,open,high,low,close,volume,amount&begin=20190722&end=20190726",https://q.stock.sohu.com/hisHq?code=cn_110046&start=20190722&end=20190726&stat=1&order=D&period=d&rt=json,4768.569,3
