@@ -1,0 +1,2 @@
+ts_code,trade_date,pre_close,open,high,low,close,vol,amount,bond_value,bond_over_rate,cb_value,cb_over_rate,available_date,implied_vwap
+124024.SZ,20250912,114.615,0.0,0.0,0.0,145.0,8000.0,1160.0,,,,,20250912,145.0

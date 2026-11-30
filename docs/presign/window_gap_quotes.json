@@ -1,0 +1,308 @@
+[
+  {
+    "record": {
+      "ts_code": "110070.SH",
+      "trade_date": "20250328",
+      "pre_close": null,
+      "open": 115.7,
+      "close": 115.925,
+      "high": 116.2,
+      "low": 115.499,
+      "vol": 11525.0,
+      "amount": 1334.704,
+      "bond_value": null,
+      "bond_over_rate": null,
+      "cb_value": 67.56756756756756,
+      "cb_over_rate": 71.56899999999999
+    },
+    "exchange_url": "https://yunhq.sse.com.cn:32042/v1/sh1/dayk/110070?select=date%2Copen%2Cclose%2Chigh%2Clow%2Cvolume%2Camount&begin=20250328&end=20250328",
+    "exchange_record": [
+      20250328,
+      115.7,
+      115.925,
+      116.2,
+      115.499,
+      11525,
+      13347040
+    ],
+    "tencent_url": "https://web.ifzq.gtimg.cn/appstock/app/fqkline/get?param=sh110070%2Cday%2C2025-03-28%2C2025-03-28%2C10%2C",
+    "tencent_day": [
+      "2025-03-28",
+      "115.700",
+      "115.925",
+      "116.200",
+      "115.499",
+      "11525.000"
+    ],
+    "sina_url": "https://finance.sina.com.cn/realstock/company/sh110070/hisdata/klc_kl.js",
+    "sina_volume_bonds": 115250,
+    "valuation_url": "https://datacenter-web.eastmoney.com/api/data/v1/get?reportName=RPTA_WEB_KZZ_LS&columns=DATE%2CZCODE%2CFCLOSE%2CSWAPVALUE%2CSWAPOR&filter=%28ZCODE%3D%22110070%22%29%28DATE%3D%272025-03-28%27%29",
+    "valuation": {
+      "DATE": "2025-03-28 00:00:00",
+      "ZCODE": "110070",
+      "FCLOSE": 115.925,
+      "SWAPVALUE": 67.5675675676,
+      "SWAPOR": 71.569
+    },
+    "conversion_published": "20241009",
+    "conversion_price": 2.59,
+    "stock_code": "600231.SH",
+    "stock_close": 1.75
+  },
+  {
+    "record": {
+      "ts_code": "113050.SH",
+      "trade_date": "20250328",
+      "pre_close": null,
+      "open": 127.152,
+      "close": 127.188,
+      "high": 127.553,
+      "low": 127.0,
+      "vol": 76607.0,
+      "amount": 9747.5386,
+      "bond_value": null,
+      "bond_over_rate": null,
+      "cb_value": 126.27737226277371,
+      "cb_over_rate": 0.721132947976888
+    },
+    "exchange_url": "https://yunhq.sse.com.cn:32042/v1/sh1/dayk/113050?select=date%2Copen%2Cclose%2Chigh%2Clow%2Cvolume%2Camount&begin=20250328&end=20250328",
+    "exchange_record": [
+      20250328,
+      127.152,
+      127.188,
+      127.553,
+      127.0,
+      76607,
+      97475386
+    ],
+    "tencent_url": "https://web.ifzq.gtimg.cn/appstock/app/fqkline/get?param=sh113050%2Cday%2C2025-03-28%2C2025-03-28%2C10%2C",
+    "tencent_day": [
+      "2025-03-28",
+      "127.152",
+      "127.188",
+      "127.553",
+      "127.000",
+      "76607.000"
+    ],
+    "sina_url": "https://finance.sina.com.cn/realstock/company/sh113050/hisdata/klc_kl.js",
+    "sina_volume_bonds": 766070,
+    "valuation_url": "https://datacenter-web.eastmoney.com/api/data/v1/get?reportName=RPTA_WEB_KZZ_LS&columns=DATE%2CZCODE%2CFCLOSE%2CSWAPVALUE%2CSWAPOR&filter=%28ZCODE%3D%22113050%22%29%28DATE%3D%272025-03-28%27%29",
+    "valuation": {
+      "DATE": "2025-03-28 00:00:00",
+      "ZCODE": "113050",
+      "FCLOSE": 127.188,
+      "SWAPVALUE": 126.2773722628,
+      "SWAPOR": 0.721132948
+    },
+    "conversion_published": "20250325",
+    "conversion_price": 8.22,
+    "stock_code": "601009.SH",
+    "stock_close": 10.38
+  },
+  {
+    "record": {
+      "ts_code": "113065.SH",
+      "trade_date": "20250328",
+      "pre_close": null,
+      "open": 124.834,
+      "close": 124.694,
+      "high": 125.347,
+      "low": 124.5,
+      "vol": 59772.0,
+      "amount": 7463.8735,
+      "bond_value": null,
+      "bond_over_rate": null,
+      "cb_value": 117.31517509727627,
+      "cb_over_rate": 6.289744610281933
+    },
+    "exchange_url": "https://yunhq.sse.com.cn:32042/v1/sh1/dayk/113065?select=date%2Copen%2Cclose%2Chigh%2Clow%2Cvolume%2Camount&begin=20250328&end=20250328",
+    "exchange_record": [
+      20250328,
+      124.834,
+      124.694,
+      125.347,
+      124.5,
+      59772,
+      74638735
+    ],
+    "tencent_url": "https://web.ifzq.gtimg.cn/appstock/app/fqkline/get?param=sh113065%2Cday%2C2025-03-28%2C2025-03-28%2C10%2C",
+    "tencent_day": [
+      "2025-03-28",
+      "124.834",
+      "124.694",
+      "125.347",
+      "124.500",
+      "59772.000"
+    ],
+    "sina_url": "https://finance.sina.com.cn/realstock/company/sh113065/hisdata/klc_kl.js",
+    "sina_volume_bonds": 597720,
+    "valuation_url": "https://datacenter-web.eastmoney.com/api/data/v1/get?reportName=RPTA_WEB_KZZ_LS&columns=DATE%2CZCODE%2CFCLOSE%2CSWAPVALUE%2CSWAPOR&filter=%28ZCODE%3D%22113065%22%29%28DATE%3D%272025-03-28%27%29",
+    "valuation": {
+      "DATE": "2025-03-28 00:00:00",
+      "ZCODE": "113065",
+      "FCLOSE": 124.694,
+      "SWAPVALUE": 117.3151750973,
+      "SWAPOR": 6.2897446103
+    },
+    "conversion_published": "20250320",
+    "conversion_price": 5.14,
+    "stock_code": "601665.SH",
+    "stock_close": 6.03
+  },
+  {
+    "record": {
+      "ts_code": "113610.SH",
+      "trade_date": "20250328",
+      "pre_close": null,
+      "open": 115.903,
+      "close": 115.963,
+      "high": 116.3,
+      "low": 115.551,
+      "vol": 1581.0,
+      "amount": 183.4294,
+      "bond_value": null,
+      "bond_over_rate": null,
+      "cb_value": 55.375,
+      "cb_over_rate": 109.4139954853273
+    },
+    "exchange_url": "https://yunhq.sse.com.cn:32042/v1/sh1/dayk/113610?select=date%2Copen%2Cclose%2Chigh%2Clow%2Cvolume%2Camount&begin=20250328&end=20250328",
+    "exchange_record": [
+      20250328,
+      115.903,
+      115.963,
+      116.3,
+      115.551,
+      1581,
+      1834294
+    ],
+    "tencent_url": "https://web.ifzq.gtimg.cn/appstock/app/fqkline/get?param=sh113610%2Cday%2C2025-03-28%2C2025-03-28%2C10%2C",
+    "tencent_day": [
+      "2025-03-28",
+      "115.903",
+      "115.963",
+      "116.300",
+      "115.551",
+      "1581.000"
+    ],
+    "sina_url": "https://finance.sina.com.cn/realstock/company/sh113610/hisdata/klc_kl.js",
+    "sina_volume_bonds": 15810,
+    "valuation_url": "https://datacenter-web.eastmoney.com/api/data/v1/get?reportName=RPTA_WEB_KZZ_LS&columns=DATE%2CZCODE%2CFCLOSE%2CSWAPVALUE%2CSWAPOR&filter=%28ZCODE%3D%22113610%22%29%28DATE%3D%272025-03-28%27%29",
+    "valuation": {
+      "DATE": "2025-03-28 00:00:00",
+      "ZCODE": "113610",
+      "FCLOSE": 115.963,
+      "SWAPVALUE": 55.375,
+      "SWAPOR": 109.4139954853
+    },
+    "conversion_published": "20250104",
+    "conversion_price": 8.0,
+    "stock_code": "603669.SH",
+    "stock_close": 4.43
+  },
+  {
+    "record": {
+      "ts_code": "123071.SZ",
+      "trade_date": "20250328",
+      "pre_close": 117.399,
+      "open": 117.299,
+      "close": 115.915,
+      "high": 117.799,
+      "low": 115.423,
+      "vol": 45456.0,
+      "amount": 5278.2032,
+      "bond_value": null,
+      "bond_over_rate": null,
+      "cb_value": 69.74564926372156,
+      "cb_over_rate": 66.19674664107484
+    },
+    "exchange_url": "https://www.szse.cn/api/report/ShowReport/data?CATALOGID=1815_stock_bond&SHOWTYPE=JSON&TABKEY=tab1&txtDMorJC=123071&txtBeginDate=2025-03-28&txtEndDate=2025-03-28",
+    "exchange_record": {
+      "jyrq": "2025-03-28",
+      "zqdm": "123071",
+      "zqjc": "天能转债",
+      "qss": "117.3990",
+      "ks": "117.2990",
+      "zg": "117.7990",
+      "zd": "115.4230",
+      "ss": "115.9150",
+      "sdf": "-1.26",
+      "cjje": "5,278.2032"
+    },
+    "tencent_url": "https://web.ifzq.gtimg.cn/appstock/app/fqkline/get?param=sz123071%2Cday%2C2025-03-28%2C2025-03-28%2C10%2C",
+    "tencent_day": [
+      "2025-03-28",
+      "117.299",
+      "115.915",
+      "117.799",
+      "115.423",
+      "45456.000"
+    ],
+    "sina_url": "https://finance.sina.com.cn/realstock/company/sz123071/hisdata/klc_kl.js",
+    "sina_volume_bonds": 454560,
+    "valuation_url": "https://datacenter-web.eastmoney.com/api/data/v1/get?reportName=RPTA_WEB_KZZ_LS&columns=DATE%2CZCODE%2CFCLOSE%2CSWAPVALUE%2CSWAPOR&filter=%28ZCODE%3D%22123071%22%29%28DATE%3D%272025-03-28%27%29",
+    "valuation": {
+      "DATE": "2025-03-28 00:00:00",
+      "ZCODE": "123071",
+      "FCLOSE": 115.915,
+      "SWAPVALUE": 69.7456492637,
+      "SWAPOR": 66.1967466411
+    },
+    "conversion_published": "20250227",
+    "conversion_price": 7.47,
+    "stock_code": "300569.SZ",
+    "stock_close": 5.21
+  },
+  {
+    "record": {
+      "ts_code": "127033.SZ",
+      "trade_date": "20250821",
+      "pre_close": 94.713,
+      "open": 96.242,
+      "close": 100.55,
+      "high": 102.28,
+      "low": 96.242,
+      "vol": 2560173.9,
+      "amount": 255441.9432,
+      "bond_value": null,
+      "bond_over_rate": null,
+      "cb_value": 97.62532981530343,
+      "cb_over_rate": 2.9958108108108172
+    },
+    "exchange_url": "https://www.szse.cn/api/report/ShowReport/data?CATALOGID=1815_stock_bond&SHOWTYPE=JSON&TABKEY=tab1&txtDMorJC=127033&txtBeginDate=2025-08-21&txtEndDate=2025-08-21",
+    "exchange_record": {
+      "jyrq": "2025-08-21",
+      "zqdm": "127033",
+      "zqjc": "中装转2",
+      "qss": "94.7130",
+      "ks": "96.2420",
+      "zg": "102.2800",
+      "zd": "96.2420",
+      "ss": "100.5500",
+      "sdf": "6.16",
+      "cjje": "255,441.9432"
+    },
+    "tencent_url": "https://web.ifzq.gtimg.cn/appstock/app/fqkline/get?param=sz127033%2Cday%2C2025-08-21%2C2025-08-21%2C10%2C",
+    "tencent_day": [
+      "2025-08-21",
+      "96.242",
+      "100.550",
+      "102.280",
+      "96.242",
+      "2560174.000"
+    ],
+    "sina_url": "https://finance.sina.com.cn/realstock/company/sz127033/hisdata/klc_kl.js",
+    "sina_volume_bonds": 25601739,
+    "valuation_url": "https://datacenter-web.eastmoney.com/api/data/v1/get?reportName=RPTA_WEB_KZZ_LS&columns=DATE%2CZCODE%2CFCLOSE%2CSWAPVALUE%2CSWAPOR&filter=%28ZCODE%3D%22127033%22%29%28DATE%3D%272025-08-21%27%29",
+    "valuation": {
+      "DATE": "2025-08-21 00:00:00",
+      "ZCODE": "127033",
+      "FCLOSE": 100.55,
+      "SWAPVALUE": 97.6253298153,
+      "SWAPOR": 2.9958108108
+    },
+    "conversion_published": "20250820",
+    "conversion_price": 3.79,
+    "stock_code": "002822.SZ",
+    "stock_close": 3.7
+  }
+]
