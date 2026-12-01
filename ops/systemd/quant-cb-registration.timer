@@ -1,0 +1,10 @@
+[Unit]
+Description=Observe pushed forward registration before Shanghai market closes
+
+[Timer]
+OnCalendar=Mon..Fri *-*-* 09..15:00/10:00 Asia/Shanghai
+Persistent=true
+Unit=quant-cb@registration.service
+
+[Install]
+WantedBy=timers.target

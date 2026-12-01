@@ -1,0 +1,12 @@
+[Unit]
+Description=Quant-cb monthly archive publisher socket
+
+[Socket]
+ListenStream=/run/quant-cb-publish.sock
+Accept=yes
+SocketUser=quant-cb
+SocketMode=0600
+MaxConnections=3
+
+[Install]
+WantedBy=sockets.target

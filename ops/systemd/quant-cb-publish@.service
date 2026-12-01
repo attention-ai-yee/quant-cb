@@ -1,0 +1,16 @@
+[Unit]
+Description=Publish a quant-cb simulation month
+
+[Service]
+ExecStart=/usr/bin/python3 -I /opt/quant-cb/publisher/publish_relay.py
+StandardInput=socket
+StandardOutput=socket
+StateDirectory=quant-cb-publisher
+StateDirectoryMode=0700
+UMask=0077
+PrivateTmp=yes
+ProtectHome=read-only
+ProtectSystem=strict
+NoNewPrivileges=yes
+TimeoutStartSec=180
+RuntimeMaxSec=180

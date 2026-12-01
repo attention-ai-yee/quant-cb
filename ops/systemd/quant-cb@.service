@@ -1,5 +1,5 @@
 [Unit]
-Description=Convertible bond %i market monitor
+Description=Convertible bond %i forward research job
 Wants=network-online.target
 After=network-online.target
 StartLimitIntervalSec=2h
@@ -11,10 +11,13 @@ User=quant-cb
 Group=quant-cb
 WorkingDirectory=/opt/quant-cb/project
 EnvironmentFile=/etc/quant-cb/provider.env
+EnvironmentFile=-/etc/quant-cb/forward.env
 Environment=OPENBLAS_NUM_THREADS=1
 Environment=OMP_NUM_THREADS=1
 Environment=PYTHONDONTWRITEBYTECODE=1
-ExecStart=/opt/quant-cb/venv/bin/python scripts/forward_monitor.py %i
+Environment=NUMBA_CACHE_DIR=/var/lib/quant-cb/forward-v1/numba-cache
+Environment=PYTHONPATH=/opt/quant-cb/project/src
+ExecStart=/opt/quant-cb/venv/bin/python -m forward_cb.runner %i
 Restart=on-failure
 RestartSec=15min
 TimeoutStartSec=90min

@@ -4,7 +4,7 @@
 
 首次使用请看 [Windows 使用指南](docs/使用指南.md)，可直接打开已归档的报告，也可用本地快照重跑开发期。
 
-**2026-12-01 研究结论**　开发期 D0 选中 A，D1–D7 全部通过。M5 的 LightGBM 未达到年化超额和周度超额收益 t 值门槛，正式留出期只验证 v1 及其对照。预注册待签，正式留出期运行次数为 0。[开发期结论与报告](docs/开发期结论与报告.md)
+**当前阶段**　v1 已完成一次正式留出期验证，结果未通过。第二阶段按已完成的 v2 评估纳入 C3，准备与 C1、C1-W、C2 同步前向模拟。前向期从 Ian 签署并推送预注册后的首个合格信号日开始。[v1 留出期报告](runs/holdout-v1/report.md) · [第二阶段预注册](docs/forward/prereg-forward-v1.md) · [查看前向月报和任务日志](docs/使用指南.md#第二阶段前向模拟)
 
 ## 在 Windows 上运行
 
@@ -12,7 +12,7 @@
 
 ```powershell
 python -m venv .venv
-.\.venv\Scripts\python.exe -m pip install -e ".[dev]"
+.\.venv\Scripts\python.exe -m pip install -e ".[dev,forward]"
 .\.venv\Scripts\quant-cb.exe demo
 .\.venv\Scripts\quant-cb.exe demo --full
 .\.venv\Scripts\python.exe -m pytest -q
@@ -72,6 +72,6 @@ Tushare 凭据依次读取环境变量 `TUSHARE_TOKEN`、仓库根目录的 `.en
 - 每个运行目录含 `report.md`、净值图、`nav.csv`、`trades.csv`、`orders.csv`、`events.csv`、`holdings.csv`、`cashflows.csv`、`universe.csv`、`universe_stats.csv`、`metrics.json`、`config.yaml` 和 `meta.json`，以及行业、信用、剩余期限和退出后价格诊断。净值是含现金和已到账利息的人民币资产额，最大回撤指标按损失幅度报告。批量比较另写 `development-*.md/json`，每个组合都可追溯到独立的运行目录。
 - 数据哈希按规范化数据与主键顺序计算，排除拉取时间。运行登记使用 `runs/registry.sqlite`。无 Git 提交时，元数据记为 `uncommitted` 并保存实际源码哈希。
 
-## 当前阶段
+## v1 历史验证
 
-开发窗口为 2019-01-02 至 2023-12-29，2018-10-01 起的数据用于回看。开发期回测入口会先执行数据审计。正式验证入口为 `quant-cb holdout --confirm-holdout --prereg docs/preregistration.md`，仅在预注册已签署并提交、代码与数据核验通过后运行 v1。签字前可查看[开发期副本演练](docs/presign/holdout_rehearsal.md)和[操作指南](docs/使用指南.md)。
+开发窗口为 2019-01-02 至 2023-12-29，2018-10-01 起的数据用于回看。开发期回测入口会先执行数据审计。[开发期副本演练](docs/presign/holdout_rehearsal.md)、[正式验证](runs/holdout-v1/report.md)和[留出期复盘](docs/postmortems/2026-12-v1-holdout.md)保留了各阶段的记录。

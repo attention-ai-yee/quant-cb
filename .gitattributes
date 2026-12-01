@@ -3,3 +3,6 @@
 # Keep the signed IC evaluation's model and prediction checksums reproducible.
 /runs/v2-ic/** -text
 /scripts/research_v2_ic.py text eol=lf
+# Preserve the byte identities registered for the forward experiment.
+/artifacts/forward/c3/** -text
+/docs/forward/design.md -text

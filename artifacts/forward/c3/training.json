@@ -1,0 +1,39 @@
+{
+  "snapshot_sha256": "43c2a1ab019241c50ddff386f915b306964ca58b0ff2a369c90b6d77fa38da85",
+  "model_config_sha256": "51249b88507619f6e033c1885ad67f703f04578b34c951926e66c01ee88ce7a8",
+  "admission": {
+    "included": true,
+    "mean_rank_ic": 0.0447349257177697,
+    "positive_share": 0.6216216216216216,
+    "evaluation_sha256": "925b0f87f48d75837f1631c6bbb7818381bd8070d5f8e4db84e3ef920404c904",
+    "model_config_sha256": "51249b88507619f6e033c1885ad67f703f04578b34c951926e66c01ee88ce7a8"
+  },
+  "start": "2019-01-02",
+  "end": "2026-11-27",
+  "features": [
+    "price",
+    "premium",
+    "bond_premium",
+    "val_dev",
+    "stk_ret_20d",
+    "stk_ret_60d",
+    "stk_vol_60d",
+    "rating_num",
+    "years_left",
+    "log_size",
+    "turnover_20d"
+  ],
+  "eligible_bond_weeks": 79060,
+  "training_rows": 78726,
+  "training_weeks": 403,
+  "last_training_signal": "2026-11-13",
+  "last_label_available": "2026-11-23",
+  "versions": {
+    "python": "3.12.4",
+    "lightgbm": "4.6.0",
+    "pandas": "2.3.3",
+    "numpy": "2.5.5"
+  },
+  "started_utc": "2026-12-01T13:44:36.029657+00:00",
+  "model_sha256": "4d3f24f3aeeb4462169bffcea727f3c1c1450f4138225dc36576c513b22c6cfd"
+}
