@@ -1,0 +1,10 @@
+[Unit]
+Description=Collect Shanghai market closing data
+
+[Timer]
+OnCalendar=*-*-* 18:00:00 Asia/Shanghai
+Persistent=true
+Unit=quant-cb@daily.service
+
+[Install]
+WantedBy=timers.target

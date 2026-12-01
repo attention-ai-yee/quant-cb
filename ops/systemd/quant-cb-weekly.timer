@@ -1,0 +1,10 @@
+[Unit]
+Description=Publish weekly review after the last exchange session
+
+[Timer]
+OnCalendar=Mon..Fri *-*-* 18:30:00 Asia/Shanghai
+Persistent=true
+Unit=quant-cb@weekly.service
+
+[Install]
+WantedBy=timers.target

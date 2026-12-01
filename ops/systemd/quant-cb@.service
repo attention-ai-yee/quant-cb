@@ -1,0 +1,28 @@
+[Unit]
+Description=Convertible bond %i market monitor
+Wants=network-online.target
+After=network-online.target
+StartLimitIntervalSec=2h
+StartLimitBurst=4
+
+[Service]
+Type=oneshot
+User=quant-cb
+Group=quant-cb
+WorkingDirectory=/opt/quant-cb/project
+EnvironmentFile=/etc/quant-cb/provider.env
+Environment=OPENBLAS_NUM_THREADS=1
+Environment=OMP_NUM_THREADS=1
+Environment=PYTHONDONTWRITEBYTECODE=1
+ExecStart=/opt/quant-cb/venv/bin/python scripts/forward_monitor.py %i
+Restart=on-failure
+RestartSec=15min
+TimeoutStartSec=90min
+StateDirectory=quant-cb
+StateDirectoryMode=0750
+UMask=0027
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectHome=yes
+ProtectSystem=strict
+Nice=10

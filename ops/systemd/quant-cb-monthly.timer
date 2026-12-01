@@ -1,0 +1,10 @@
+[Unit]
+Description=Review the prior month on its first following weekend
+
+[Timer]
+OnCalendar=Sat,Sun *-*-01..07 10:00:00 Asia/Shanghai
+Persistent=true
+Unit=quant-cb@monthly.service
+
+[Install]
+WantedBy=timers.target
