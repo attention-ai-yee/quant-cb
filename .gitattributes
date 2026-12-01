@@ -1,0 +1,2 @@
+# Preserve the exact bytes published by the one-time holdout ledger.
+/runs/holdout-v1/** -text

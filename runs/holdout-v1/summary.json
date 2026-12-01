@@ -1,0 +1,215 @@
+{
+  "period": [
+    "2024-01-02",
+    "2026-11-27"
+  ],
+  "benchmark_base_day": "2023-12-29",
+  "sessions": 703,
+  "config_hash": "4383fb1a01040b7465673f1b80b8ddbe5d5a8bb804ac875df2e17290942ed704",
+  "data_hash": "43c2a1ab019241c50ddff386f915b306964ca58b0ff2a369c90b6d77fa38da85",
+  "registration": {
+    "signature": "Ian",
+    "prereg_sha256": "299699e814831c0d50c4a663cf24e0c2663a002926c2fd6fce8732488e40cbe4",
+    "code_commit": "4ce818f39ba2715acaf90b9a4bc3969910a51ca3",
+    "config_hash": "4383fb1a01040b7465673f1b80b8ddbe5d5a8bb804ac875df2e17290942ed704",
+    "data_hash": "43c2a1ab019241c50ddff386f915b306964ca58b0ff2a369c90b6d77fa38da85",
+    "record_commit": "33c78b31cc15ec7b8c3fafa859227ea56843dc86",
+    "period_start": "2024-01-02",
+    "period_end": "2026-11-27"
+  },
+  "metrics": {
+    "B1": {
+      "cagr": 0.03783691320276383,
+      "final_nav": 22183.24632248892,
+      "annual_returns": {
+        "2024": 0.06080719724090078,
+        "2025": 0.1865710723222096,
+        "2026": -0.11881947145130833
+      },
+      "max_drawdown": 0.21849720889053859,
+      "drawdown_peak": "2026-01-23",
+      "drawdown_trough": "2026-11-26",
+      "recovery": null,
+      "worst_month": -0.07410821965330694,
+      "worst_month_period": "2026-03"
+    },
+    "A": {
+      "cagr": 0.020914399975369813,
+      "final_nav": 21188.849262820037,
+      "annual_returns": {
+        "2024": 0.09936908779750087,
+        "2025": 0.11316926018836493,
+        "2026": -0.13428957062563374
+      },
+      "max_drawdown": 0.19748566495635578,
+      "drawdown_peak": "2026-03-11",
+      "drawdown_trough": "2026-11-26",
+      "recovery": null,
+      "worst_month": -0.05413463467807256,
+      "worst_month_period": "2026-05",
+      "commission": 529.72425718,
+      "slippage_cost": 591.9564799999673,
+      "total_cost": 1121.6807371799673,
+      "annual_cash": {
+        "2024": 0.04490201915914226,
+        "2025": 0.028618479110393617,
+        "2026": 0.03901620168970216
+      },
+      "top5_profit_share": 0.2687070935548135,
+      "redemption_failures": 0,
+      "settlements": {
+        "restructuring": 0,
+        "disclosed_default": 0,
+        "other_model_recovery": 0,
+        "estimated_date_only": 0,
+        "estimated_price_only": 0,
+        "estimated_both": 0,
+        "estimated_total": 0,
+        "verified_net_count": 0,
+        "verified_net_yuan": 0.0,
+        "estimated_net_count": 0,
+        "estimated_net_yuan": 0.0,
+        "redemption_estimated_count": 0,
+        "redemption_estimated_yuan": 0.0,
+        "restructuring_estimated_count": 0,
+        "restructuring_estimated_yuan": 0.0,
+        "restructuring_verified_count": 0,
+        "restructuring_verified_yuan": 0.0,
+        "zhongzhuang_estimated_count": 0,
+        "zhongzhuang_estimated_yuan": 0.0
+      }
+    },
+    "B2": {
+      "cagr": 0.06030937750226095,
+      "final_nav": 23549.347725223874,
+      "annual_returns": {
+        "2024": 0.05930117172081939,
+        "2025": 0.18914680617507296,
+        "2026": -0.0652532575206336
+      },
+      "max_drawdown": 0.15380754879172143,
+      "drawdown_peak": "2026-02-25",
+      "drawdown_trough": "2026-11-26",
+      "recovery": null,
+      "worst_month": -0.060803316543700414,
+      "worst_month_period": "2024-01",
+      "commission": 398.3942664709431,
+      "slippage_cost": 644.9634359224946,
+      "total_cost": 1043.3577023934376,
+      "annual_cash": {
+        "2024": 0.017288336780868514,
+        "2025": 0.0021876885211935754,
+        "2026": 0.004289543706192353
+      },
+      "top5_profit_share": 0.052106802100137815,
+      "redemption_failures": 0,
+      "settlements": {
+        "restructuring": 0,
+        "disclosed_default": 0,
+        "other_model_recovery": 0,
+        "estimated_date_only": 0,
+        "estimated_price_only": 0,
+        "estimated_both": 0,
+        "estimated_total": 0,
+        "verified_net_count": 0,
+        "verified_net_yuan": 0.0,
+        "estimated_net_count": 0,
+        "estimated_net_yuan": 0.0,
+        "redemption_estimated_count": 0,
+        "redemption_estimated_yuan": 0.0,
+        "restructuring_estimated_count": 0,
+        "restructuring_estimated_yuan": 0.0,
+        "restructuring_verified_count": 0,
+        "restructuring_verified_yuan": 0.0,
+        "zhongzhuang_estimated_count": 0,
+        "zhongzhuang_estimated_yuan": 0.0
+      }
+    },
+    "V-nocredit": {
+      "cagr": 0.0071362193582327205,
+      "final_nav": 20400.703041430035,
+      "annual_returns": {
+        "2024": 0.06847258251100086,
+        "2025": 0.17582614234939076,
+        "2026": -0.18808859064021866
+      },
+      "max_drawdown": 0.24235663585193423,
+      "drawdown_peak": "2026-01-23",
+      "drawdown_trough": "2026-11-26",
+      "recovery": null,
+      "worst_month": -0.060350093770801916,
+      "worst_month_period": "2026-05",
+      "commission": 569.45239857,
+      "slippage_cost": 633.0145599999635,
+      "total_cost": 1202.4669585699635,
+      "annual_cash": {
+        "2024": 0.04575280731636524,
+        "2025": 0.03206520715751862,
+        "2026": 0.02414403935276652
+      },
+      "top5_profit_share": 0.3335442049640943,
+      "redemption_failures": 0,
+      "settlements": {
+        "restructuring": 0,
+        "disclosed_default": 0,
+        "other_model_recovery": 0,
+        "estimated_date_only": 0,
+        "estimated_price_only": 0,
+        "estimated_both": 0,
+        "estimated_total": 0,
+        "verified_net_count": 0,
+        "verified_net_yuan": 0.0,
+        "estimated_net_count": 0,
+        "estimated_net_yuan": 0.0,
+        "redemption_estimated_count": 0,
+        "redemption_estimated_yuan": 0.0,
+        "restructuring_estimated_count": 0,
+        "restructuring_estimated_yuan": 0.0,
+        "restructuring_verified_count": 0,
+        "restructuring_verified_yuan": 0.0,
+        "zhongzhuang_estimated_count": 0,
+        "zhongzhuang_estimated_yuan": 0.0
+      }
+    }
+  },
+  "criteria": {
+    "L1": {
+      "value": 0.020914399975369813,
+      "threshold": 0.06,
+      "passed": false
+    },
+    "L2": {
+      "value": 0.19748566495635578,
+      "threshold": 0.25,
+      "passed": true
+    },
+    "L3": {
+      "value": -0.01692251322739402,
+      "threshold": 0.02,
+      "passed": false
+    },
+    "L4": {
+      "value": 0.2687070935548135,
+      "threshold": 0.5,
+      "passed": true
+    },
+    "L5": {
+      "value": 0,
+      "threshold": 0.0,
+      "passed": true
+    }
+  },
+  "passed": false,
+  "hypotheses": {
+    "H1": {
+      "supported": false,
+      "cagr_excess_vs_b2": -0.03939497752689114
+    },
+    "H3": {
+      "supported": true,
+      "nocredit_minus_a_drawdown": 0.044870970895578455,
+      "nocredit_minus_a_worst_month": -0.0062154590927293585,
+      "nocredit_minus_a_cagr": -0.013778180617137092
+    }
+  }
+}

@@ -1,0 +1,4 @@
+﻿portfolio,record_type,day,code,kind,amount,principal_per_bond,interest_per_bond,principal_source,interest_source,treatment,diagnosis,estimated_date,estimated_price,restructuring_price_estimated,net_per_bond_estimate,settled_bonds,restructuring,disclosed_default,other_model_recovery,estimated_date_only,estimated_price_only,estimated_both,estimated_total,verified_net_count,verified_net_yuan,estimated_net_count,estimated_net_yuan,redemption_estimated_count,redemption_estimated_yuan,restructuring_estimated_count,restructuring_estimated_yuan,restructuring_verified_count,restructuring_verified_yuan,zhongzhuang_estimated_count,zhongzhuang_estimated_yuan
+A,组合合计,,,,,,,,,,,,,,,,0,0,0,0,0,0,0,0,0.0,0,0.0,0,0.0,0,0.0,0,0.0,0,0.0
+B2,组合合计,,,,,,,,,,,,,,,,0,0,0,0,0,0,0,0,0.0,0,0.0,0,0.0,0,0.0,0,0.0,0,0.0
+V-nocredit,组合合计,,,,,,,,,,,,,,,,0,0,0,0,0,0,0,0,0.0,0,0.0,0,0.0,0,0.0,0,0.0,0,0.0
