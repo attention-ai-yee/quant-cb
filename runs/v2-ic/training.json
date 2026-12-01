@@ -1,0 +1,35 @@
+{
+  "signed_commit": "ede15b7ba72729121d9ebdfa2fcabd19e6087b50",
+  "evaluation_code_sha256": "efb8c5c69faf4c57c9208047b1290ec6c6c53b995abb818d7879a002228a0916",
+  "model_config_sha256": "51249b88507619f6e033c1885ad67f703f04578b34c951926e66c01ee88ce7a8",
+  "development_snapshot": "01e4734d6412c519742173bfcf5fc3bf2c07d1cb3cde06c7fc1cbc78baf1ac4e",
+  "input_features": [
+    "price",
+    "premium",
+    "bond_premium",
+    "val_dev",
+    "stk_ret_20d",
+    "stk_ret_60d",
+    "stk_vol_60d",
+    "rating_num",
+    "years_left",
+    "log_size",
+    "turnover_20d"
+  ],
+  "all_eligible_rows": 43179,
+  "train_rows": 42567,
+  "excluded_rows": 612,
+  "first_training_signal": "2019-01-04",
+  "last_training_signal": "2023-12-15",
+  "last_label_end": "2023-12-25",
+  "training_signal_weeks": 253,
+  "fit_started_utc": "2026-12-01T13:33:41.349101+00:00",
+  "versions": {
+    "python": "3.12.4",
+    "lightgbm": "4.6.0",
+    "pandas": "2.3.3",
+    "numpy": "2.5.5",
+    "duckdb": "2.0.1"
+  },
+  "model_sha256": "3bfc9646e719a638107932719baa3ebe70465b7395094879e4319540388b7452"
+}

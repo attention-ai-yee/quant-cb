@@ -1,2 +1,5 @@
 # Preserve the exact bytes published by the one-time holdout ledger.
 /runs/holdout-v1/** -text
+# Keep the signed IC evaluation's model and prediction checksums reproducible.
+/runs/v2-ic/** -text
+/scripts/research_v2_ic.py text eol=lf

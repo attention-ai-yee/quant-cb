@@ -1,0 +1,23 @@
+{
+  "signed_commit": "ede15b7ba72729121d9ebdfa2fcabd19e6087b50",
+  "development_snapshot": "01e4734d6412c519742173bfcf5fc3bf2c07d1cb3cde06c7fc1cbc78baf1ac4e",
+  "holdout_snapshot": "43c2a1ab019241c50ddff386f915b306964ca58b0ff2a369c90b6d77fa38da85",
+  "model_config_sha256": "51249b88507619f6e033c1885ad67f703f04578b34c951926e66c01ee88ce7a8",
+  "model_sha256": "3bfc9646e719a638107932719baa3ebe70465b7395094879e4319540388b7452",
+  "predictions_sha256": "97c26632dd136d885c657f039f6dc03b42cf9563145001a18042513a761f0aec",
+  "overall": {
+    "period": "all",
+    "signal_weeks": 150,
+    "eligible": 35881,
+    "measured": 35560,
+    "comparable_weeks": 148,
+    "valid_weeks": 148,
+    "positive_weeks": 92,
+    "mean_rank_ic": 0.0447349257177697,
+    "positive_share": 0.6216216216216216
+  },
+  "mean_rank_ic_pass": true,
+  "positive_share_pass": true,
+  "both_pass": true,
+  "completed_utc": "2026-12-01T13:34:44.640269+00:00"
+}
