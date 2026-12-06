@@ -1,0 +1,19 @@
+[Unit]
+Description=Resume the pending quant-cb close once primary valuations are published
+Wants=network-online.target
+After=network-online.target
+[Service]
+Type=oneshot
+User=quant-cb
+Group=quant-cb
+EnvironmentFile=/etc/quant-cb/provider.env
+Environment=OPENBLAS_NUM_THREADS=1
+Environment=OMP_NUM_THREADS=1
+ExecCondition=/opt/quant-cb/venv/bin/python -I -B /opt/quant-cb/continuity/valuation_ready.py
+ExecStart=+/usr/bin/systemctl --no-block start quant-cb@daily.service
+TimeoutStartSec=4min
+NoNewPrivileges=yes
+ProtectSystem=strict
+PrivateTmp=yes
+ProtectHome=yes
+UMask=0077

@@ -1,0 +1,9 @@
+[Unit]
+Description=Check pending quant-cb closing valuations every fifteen minutes
+[Timer]
+OnCalendar=*-*-* *:00/15:30 Asia/Shanghai
+AccuracySec=5s
+Persistent=true
+Unit=quant-cb-valuation-ready.service
+[Install]
+WantedBy=timers.target
