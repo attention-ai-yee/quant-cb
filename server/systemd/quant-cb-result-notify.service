@@ -1,0 +1,20 @@
+[Unit]
+Description=Publish new sealed quant-cb artifacts to Feishu
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+User=quant-cb
+Group=quant-cb
+LoadCredential=webhook:/etc/quant-cb/feishu-webhook
+ExecStart=/usr/bin/python3 -I /opt/quant-cb/alerts/notify_results.py
+StateDirectory=quant-cb-result-notifications
+StateDirectoryMode=0700
+ReadOnlyPaths=/var/lib/quant-cb
+TimeoutStartSec=10min
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectHome=yes
+ProtectSystem=strict
+UMask=0077

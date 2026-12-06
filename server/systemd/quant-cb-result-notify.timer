@@ -1,0 +1,10 @@
+[Unit]
+Description=Retry pending quant-cb Feishu deliveries
+
+[Timer]
+OnBootSec=2min
+OnUnitInactiveSec=5min
+Unit=quant-cb-result-notify.service
+
+[Install]
+WantedBy=timers.target
