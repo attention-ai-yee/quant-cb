@@ -179,7 +179,13 @@ def closing_values(bars, stamp, provider):
     traded = bars.vol.gt(0)
     if not traded.any():
         raise ValueError(f"{stamp} 全市场无成交")
-    if bars.loc[traded, values].notna().all(axis=1).all():
+    bars = bars.copy()
+    bars[values] = (
+        bars[values]
+        .apply(pd.to_numeric, errors="raise")
+        .replace([np.inf, -np.inf], np.nan)
+    )
+    if bars.loc[traded, values].notna().all().all():
         return bars, 0
     later = provider("cb_daily", {"trade_date": stamp}, BOND_FIELDS)
     keys = ["ts_code", "trade_date"]
@@ -197,8 +203,13 @@ def closing_values(bars, stamp, provider):
         ):
             raise ValueError(f"{stamp} 补估值时原始行情 {field} 冲突")
     before = previous[values].isna()
-    previous[values] = previous[values].fillna(current[values])
-    if previous.loc[previous.vol.gt(0), values].notna().sum().eq(0).any():
+    supplement = (
+        current[values]
+        .apply(pd.to_numeric, errors="raise")
+        .replace([np.inf, -np.inf], np.nan)
+    )
+    previous[values] = previous[values].fillna(supplement)
+    if previous.loc[previous.vol.gt(0), values].isna().any().any():
         raise ValueError(f"{stamp} 日终估值尚未发布，保留原始行情并等待重试")
     return previous.reset_index(), int((before & previous[values].notna()).sum().sum())
 
@@ -260,6 +271,13 @@ def sync_day(state, day):
     dest = state / "forward-inputs" / str(day)
     if (dest / "manifest.json").exists():
         check_batch(dest)
+        saved = pd.read_parquet(
+            dest / "cb_daily.parquet",
+            columns=["vol", "cb_value", "cb_over_rate", "bond_value", "bond_over_rate"],
+        )
+        traded = saved.loc[saved.vol.gt(0)].drop(columns="vol")
+        if traded.empty or not np.isfinite(traded.to_numpy(dtype=float)).all():
+            raise ValueError(f"{day} 已封存的成交券估值不完整，须登记更正")
         return
     day = pd.Timestamp(day).date()
     stamp = day.strftime("%Y%m%d")

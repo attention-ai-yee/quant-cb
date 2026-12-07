@@ -1,0 +1,8 @@
+[Unit]
+Description=Retry failed incident notifications
+[Timer]
+OnBootSec=3min
+OnUnitInactiveSec=5min
+Unit=quant-cb-feishu@dispatch.service
+[Install]
+WantedBy=timers.target

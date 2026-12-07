@@ -16,6 +16,8 @@ def read(path):
 
 
 def unfilled_reason(code, account, events, bars, basic, limit):
+    if "signal_unavailable_at_open" in events[account, code]:
+        return "信号在开盘时尚未封存"
     if "cash_shortfall" in events[account, code]:
         return "按买入优先级执行时可用现金不足"
     end = str(basic.get(code, {}).get("delist_date") or "")

@@ -26,6 +26,7 @@ def oldest_unsealed(state, pending):
 
 
 def ready(day, read):
+    import numpy as np
     stamp = day.strftime("%Y%m%d")
     raw = read("cb_daily", {"trade_date": stamp}, "ts_code,trade_date,vol," + ",".join(VALUES))
     if raw.empty:
@@ -34,10 +35,10 @@ def ready(day, read):
     if not raw.trade_date.astype(str).eq(stamp).all() or not raw.ts_code.is_unique:
         raise ValueError("Unexpected trading date or duplicate instrument")
     traded = raw.loc[raw.vol.gt(0), list(VALUES)]
-    counts = traded.notna().sum()
+    counts = np.isfinite(traded.astype(float)).sum()
     print(f"{day} traded={len(traded)} " + " ".join(f"{k}={v}" for k,v in counts.items()), flush=True)
     # The runner rereads the whole batch and checks original prices, codes and volumes before sealing.
-    return bool(counts.gt(0).all())
+    return bool(len(traded) and counts.eq(len(traded)).all())
 
 
 def main():

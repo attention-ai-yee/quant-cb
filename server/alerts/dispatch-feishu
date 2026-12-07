@@ -1,0 +1,15 @@
+#!/bin/sh
+set -eu
+result=${SERVICE_RESULT:-success}
+case "$1:$result" in
+    weekly:exec-condition) [ ! -f /var/lib/quant-cb-valuation-wait/weekly-deferred ] || exit 0 ;;
+    valuation-ready:exec-condition) exit 0 ;;
+    daily:success) [ "${EXIT_STATUS:-0}" != 75 ] || exit 0 ;;
+esac
+if /usr/sbin/runuser -u quant-cb -- /usr/bin/python3 -I /opt/quant-cb/alerts/feishu_failure.py enqueue "$1" "$result" "${EXIT_STATUS:-unknown}"; then
+    exec /usr/bin/systemctl --no-block start quant-cb-feishu@dispatch.service
+else
+    status=$?
+    [ "$status" = 3 ] && exit 0
+    exit "$status"
+fi

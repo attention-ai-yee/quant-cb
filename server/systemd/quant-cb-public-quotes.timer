@@ -1,0 +1,12 @@
+[Unit]
+Description=Capture same-day public convertible bond snapshots independently of Tushare
+
+[Timer]
+OnCalendar=Mon..Fri *-*-* 18:20:00 Asia/Shanghai
+OnCalendar=Mon..Fri *-*-* 22:20:00 Asia/Shanghai
+Persistent=yes
+AccuracySec=20s
+Unit=quant-cb-public-quotes.service
+
+[Install]
+WantedBy=timers.target

@@ -1,7 +1,6 @@
 """Notify Feishu when quant-cb seals new reports or paper-account results."""
 import argparse
 import csv
-import fcntl
 import http.client
 import json
 import os
@@ -149,6 +148,8 @@ def account_summary(folder, calendar_path):
         header.append("本次收盘检查" + ("月度和周度" if meta["month_end"] and meta["week_end"] else "月度" if meta["month_end"] else "周度") + "调仓。")
     if meta["recovered"]:
         header.append("本日账本由补跑生成。")
+    if meta.get("missed_open"):
+        header.append("前一交易日的挂单在本日开盘时尚未封存，本次开盘未撮合。")
     quantities = {(h["account"],h["code"]):float(h["lots"]) for h in records(folder/"holdings.csv")}
     traded = Counter((t["account"],t["side"]) for t in records(folder/"trades.csv"))
     pending = {}
@@ -205,12 +206,15 @@ def events(canonical, now=None):
         root = canonical/"forward-v1/corrections"/revision/"state"
     books = root/"forward-v1"
     receipt = canonical/"forward-v1/registration.json"
-    effective = datetime.fromisoformat(load(receipt)["effective"]).astimezone(TZ) if receipt.is_file() else None
     book_dates = sorted((books/"days").glob("*/meta.json"))
-    first_value = load(book_dates[0]).get("first") if book_dates else None
-    first_book = date.fromisoformat(first_value) if first_value else None
+    first_book = date.fromisoformat(book_dates[0].parent.name) if book_dates else None
     now = now or datetime.now(TZ)
-    yield from scheduled_status(root, effective, now, first_book)
+    effective = None
+    try:
+        effective = datetime.fromisoformat(load(receipt)["effective"]).astimezone(TZ) if receipt.is_file() else None
+        yield from scheduled_status(root, effective, now, first_book)
+    except Exception as exc:
+        yield "scheduled-status/"+str(now.date()), failed_render(exc)
     for summary in sorted((root/"market").glob("*/summary.json")):
         day = summary.parent.name
         if not (root/"reports/daily"/(day+".md")).is_file():
@@ -227,7 +231,11 @@ def events(canonical, now=None):
             if first_book is not None:
                 first = first_book  # A sealed market report is emitted only for a trading session.
             elif calendar_path.is_file():
-                first = waiting_for_first(calendar_dates(calendar_path), session, effective)
+                try:
+                    first = waiting_for_first(calendar_dates(calendar_path), session, effective)
+                except Exception as exc:
+                    yield "prestart-signal/"+day, failed_render(exc)
+                    continue
             else:
                 first = None
             if first:
@@ -238,13 +246,17 @@ def events(canonical, now=None):
                 "成交行情已保存，Tushare 日终估值待发布。服务器每 15 分钟检查，补齐并封存后推送日报。",
             ]
     for notice in sorted((books/"correction-notes").glob("*.json")):
-        info = load(notice)
-        yield "correction/"+info["id"], lambda r=info:[
-            f"【前向模拟账本更正】{r['id']}",f"影响区间 {r['start']} 至 {r['through']}。",str(r["reason"])[:500]]
+        def correction(path=notice):
+            r = load(path)
+            return [f"【前向模拟账本更正】{r['id']}",f"影响区间 {r['start']} 至 {r['through']}。",str(r["reason"])[:500]]
+        yield "correction/"+notice.stem, correction
     for path in book_dates:
         # Corrected historical orders are reported separately to avoid stale trading signals.
-        if not load(path).get("correction"):
-            yield "accounts/"+path.parent.name, lambda p=path.parent:account_summary(p, root/"forward-inputs"/p.name/"announced_calendar.parquet")
+        def accounts(p=path):
+            if load(p).get("correction"):
+                return []
+            return account_summary(p.parent, root/"forward-inputs"/p.parent.name/"announced_calendar.parquet")
+        yield "accounts/"+path.parent.name, accounts
     if (books/"days/2026-12-07/meta.json").is_file():
         yield "execution-detail/2026-12-07", lambda: monday_fills.render(root)
     for kind in ("weekly","monthly"):
@@ -252,14 +264,28 @@ def events(canonical, now=None):
             yield f"market-{kind}/{report.stem}", lambda p=report,k=kind:rollup(p,k)
     for receipt in sorted((books/"published").glob("*.json")):
         folder = books/"months"/receipt.stem
-        if not (folder/"report.md").is_file() or not (folder/"meta.json").is_file():
-            raise ValueError("Publication is missing a sealed report")
-        mark = load(receipt)
+        try:
+            mark = load(receipt)
+        except Exception as exc:
+            yield "publication-receipt/"+receipt.stem, failed_render(exc)
+            continue
         key = f"forward-month/{receipt.stem}/{mark.get('correction','original')}"
-        yield key, lambda p=folder,r=receipt:monthly(p,r)
+        def published(p=folder,r=receipt):
+            if not (p/"report.md").is_file() or not (p/"meta.json").is_file():
+                raise ValueError("Publication is missing a sealed report")
+            return monthly(p,r)
+        yield key, published
+
+
+def failed_render(exc):
+    def render():
+        raise exc
+    return render
 
 
 def parts(lines):
+    if not lines:
+        return []
     chunks = [""]
     for line in lines:
         if len(line.encode())>12800:
@@ -292,6 +318,7 @@ def send(message):
 
 def process(root, db, push, *, bootstrap=None, pause=0.8, now=None):
     db.execute("CREATE TABLE IF NOT EXISTS sent (key TEXT PRIMARY KEY, at TEXT NOT NULL)")
+    db.execute("CREATE TABLE IF NOT EXISTS failures (key TEXT PRIMARY KEY, category TEXT, at TEXT)")
     def mark(key):
         with db:
             db.execute("INSERT OR IGNORE INTO sent VALUES (?,?)",(key,datetime.now(TZ).isoformat()))
@@ -300,6 +327,7 @@ def process(root, db, push, *, bootstrap=None, pause=0.8, now=None):
         raise ValueError("Already bootstrapped")
     seen = {r[0] for r in db.execute("SELECT key FROM sent")}
     successes = 0
+    failed = set()
     for key,make in events(root, now):
         if key in seen:
             continue
@@ -307,20 +335,35 @@ def process(root, db, push, *, bootstrap=None, pause=0.8, now=None):
             if key != "daily/"+bootstrap:
                 mark(key)
             continue
-        for i,msg in enumerate(parts(make())):
-            delivery = f"{key}#{i+1}"
-            if delivery not in seen:
-                if successes:
-                    time.sleep(pause)
-                push(msg)
-                mark(delivery)
-                print(f"Feishu accepted {delivery}",flush=True)
-                successes+=1
-        mark(key)
+        try:
+            for i,msg in enumerate(parts(make())):
+                delivery = f"{key}#{i+1}"
+                if delivery not in seen:
+                    if successes:
+                        time.sleep(pause)
+                    push(msg)
+                    mark(delivery)
+                    print(f"Feishu accepted {delivery}",flush=True)
+                    successes+=1
+            mark(key)
+        except Exception as exc:
+            failed.add(key)
+            category = type(exc).__name__
+            print(f"Feishu event failed {key} {category}", file=sys.stderr, flush=True)
+            with db:
+                db.execute("INSERT OR REPLACE INTO failures VALUES (?,?,?)",
+                           (key, category, datetime.now(TZ).isoformat()))
+    with db:
+        for (key,) in db.execute("SELECT key FROM failures").fetchall():
+            if key not in failed:
+                db.execute("DELETE FROM failures WHERE key=?", (key,))
+    if failed:
+        raise RuntimeError(f"{len(failed)} notification events require retry")
     return successes
 
 
 if __name__=="__main__":
+    import fcntl
     ap=argparse.ArgumentParser()
     ap.add_argument("--bootstrap-except-daily")
     args=ap.parse_args()

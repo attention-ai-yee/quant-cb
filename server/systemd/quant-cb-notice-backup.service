@@ -1,0 +1,23 @@
+[Unit]
+Description=Archive public CNINFO convertible bond notices independently of Tushare
+Wants=network-online.target
+After=network-online.target
+StartLimitIntervalSec=2h
+StartLimitBurst=4
+[Service]
+Type=oneshot
+User=quant-cb
+Group=quant-cb
+StateDirectory=quant-cb-notice-backup
+StateDirectoryMode=0750
+Environment=PYTHONDONTWRITEBYTECODE=1
+Environment=PYTHONPATH=/opt/quant-cb/project/scripts
+ExecStart=/opt/quant-cb/venv/bin/python /opt/quant-cb/continuity/notice_backup.py
+TimeoutStartSec=15min
+Restart=on-failure
+RestartSec=10min
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+UMask=0027

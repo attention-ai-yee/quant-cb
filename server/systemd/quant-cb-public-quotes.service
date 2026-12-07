@@ -1,0 +1,22 @@
+[Unit]
+Description=Archive independent end-of-day convertible bond quotes from public sources
+After=network-online.target
+Wants=network-online.target
+StartLimitIntervalSec=2h
+StartLimitBurst=3
+
+[Service]
+Type=oneshot
+User=quant-cb
+Group=quant-cb
+StateDirectory=quant-cb-public-quotes
+StateDirectoryMode=0750
+ExecStart=/opt/quant-cb/venv/bin/python -I /opt/quant-cb/public-backup/collect.py
+UMask=0027
+PrivateTmp=yes
+ProtectHome=yes
+ProtectSystem=strict
+NoNewPrivileges=yes
+TimeoutStartSec=12min
+Restart=on-failure
+RestartSec=12min

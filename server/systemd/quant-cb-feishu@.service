@@ -1,0 +1,18 @@
+[Unit]
+Description=Send a Feishu notification for quant-cb %i
+After=network-online.target
+
+[Service]
+Type=oneshot
+User=quant-cb
+Group=quant-cb
+StateDirectory=quant-cb-incidents
+StateDirectoryMode=0700
+LoadCredential=webhook:/etc/quant-cb/feishu-webhook
+ExecStart=/usr/bin/python3 -I /opt/quant-cb/alerts/feishu_failure.py %i
+TimeoutStartSec=5min
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=yes
+UMask=0077

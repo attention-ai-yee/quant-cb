@@ -111,6 +111,7 @@ def version(
     *,
     compute=process_day,
     publisher=publish,
+    require_identical_ledgers=False,
 ):
     """Caller holds the same process lock as daily jobs; old versions remain readable."""
     from forward_cb.monthly import render_month
@@ -151,6 +152,8 @@ def version(
         "through": str(last),
         "registration": record["revision"],
     }
+    if require_identical_ledgers:
+        base_meta["require_identical_ledgers"] = True
     root.parent.mkdir(exist_ok=True, parents=True)
     if not root.exists():
         with TemporaryDirectory(dir=root.parent) as tmp:
@@ -186,6 +189,17 @@ def version(
             for d in dates:
                 if d >= start:
                     compute(work, first, d, sessions, record, now.date())
+                    if require_identical_ledgers:
+                        old_day = source_books / "days" / str(d)
+                        new_day = books / "days" / str(d)
+                        old_files = {
+                            p.name: feed.file_hash(p) for p in old_day.glob("*.csv")
+                        }
+                        new_files = {
+                            p.name: feed.file_hash(p) for p in new_day.glob("*.csv")
+                        }
+                        if not old_files or old_files != new_files:
+                            raise ValueError(f"{d} 更正改变了封存的 CSV，未启用")
                     original = json_read(source_books / "days" / str(d) / "meta.json")
                     corrected = books / "days" / str(d) / "meta.json"
                     meta = json_read(corrected)
@@ -255,6 +269,7 @@ def main():
         "--code", required=True, help="complete deployed and pushed repair commit"
     )
     parser.add_argument("--inputs", type=Path)
+    parser.add_argument("--require-identical-ledgers", action="store_true")
     args = parser.parse_args()
     state = Path(os.getenv("QUANT_CB_STATE", "/var/lib/quant-cb"))
     if not (state / "forward-v1/registration.json").is_file():
@@ -278,6 +293,7 @@ def main():
             dates,
             record,
             now,
+            require_identical_ledgers=args.require_identical_ledgers,
         )
         print(json.dumps(result, ensure_ascii=False))
 

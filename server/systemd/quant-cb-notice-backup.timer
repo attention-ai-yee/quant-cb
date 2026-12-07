@@ -1,0 +1,8 @@
+[Unit]
+Description=Capture CNINFO notices at close and after evening disclosures
+[Timer]
+OnCalendar=*-*-* 18:05:00 Asia/Shanghai
+OnCalendar=*-*-* 23:00:00 Asia/Shanghai
+Persistent=true
+[Install]
+WantedBy=timers.target

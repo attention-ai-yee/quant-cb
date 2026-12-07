@@ -1,0 +1,15 @@
+[Unit]
+Description=Reconcile public captures against sealed primary closes
+[Service]
+Type=oneshot
+User=quant-cb
+Group=quant-cb
+StateDirectory=quant-cb-public-quotes
+WorkingDirectory=/opt/quant-cb/project
+ExecStart=/opt/quant-cb/venv/bin/python -I /opt/quant-cb/public-backup/compare.py
+ExecStopPost=-+/opt/quant-cb/alerts/dispatch-feishu public-compare
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+NoNewPrivileges=yes
+UMask=0027

@@ -1,0 +1,27 @@
+[Unit]
+Description=Check Tushare permissions and notify on renewal thresholds
+Wants=network-online.target
+After=network-online.target
+StartLimitIntervalSec=2h
+StartLimitBurst=3
+[Service]
+Type=oneshot
+User=quant-cb
+Group=quant-cb
+StateDirectory=quant-cb-provider-health
+StateDirectoryMode=0750
+WorkingDirectory=/opt/quant-cb/project
+EnvironmentFile=-/etc/quant-cb/provider.env
+EnvironmentFile=/etc/quant-cb/expiry.env
+Environment=PYTHONDONTWRITEBYTECODE=1
+Environment=OPENBLAS_NUM_THREADS=1
+LoadCredential=webhook:/etc/quant-cb/feishu-webhook
+ExecStart=/opt/quant-cb/venv/bin/python /opt/quant-cb/continuity/provider_health.py
+TimeoutStartSec=4min
+Restart=on-failure
+RestartSec=10min
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+UMask=0027

@@ -97,7 +97,24 @@ def safety_today(accounts, previous):
     return rows.reset_index()
 
 
-def process_day(state, first, day, sessions, record, today):
+def missed_openings(days_dir, sessions):
+    """The previous sealed close includes all outstanding orders, including carryovers."""
+    missed = set()
+    for previous, day in zip(sessions, sessions[1:]):
+        meta = json.loads(
+            (days_dir / str(previous) / "meta.json").read_text(encoding="utf8")
+        )
+        published = datetime.fromisoformat(meta["recorded_at"])
+        if published.tzinfo is None:
+            raise ValueError(f"{previous} 信号时间缺少时区")
+        if published >= datetime.combine(day, time(9, 30), TZ):
+            missed.add(pd.Timestamp(day))
+    return missed
+
+
+def process_day(
+    state, first, day, sessions, record, today, *, clock=lambda: datetime.now(TZ)
+):
     from forward_engine import run_all
 
     from forward_cb import feed, models
@@ -115,6 +132,7 @@ def process_day(state, first, day, sessions, record, today):
         ):
             raise ValueError("前向行情必须准确截止当前收盘")
         past = [d for d in sessions if first <= d <= day]
+        missed = missed_openings(output.parent, past)
         saved = (
             None
             if day == first
@@ -157,6 +175,7 @@ def process_day(state, first, day, sessions, record, today):
             random_workers=int(os.environ.get("FORWARD_RANDOM_WORKERS", "2")),
             include_c3=included,
             ledger_since=past[-2] if len(past) > 1 else day,
+            missed_openings=missed,
         )
         for attr, name in (
             ("nav", "accounts"),
@@ -208,7 +227,8 @@ def process_day(state, first, day, sessions, record, today):
             "registered_commit": record["revision"],
             "week_end": week,
             "month_end": month,
-            "recorded_at": datetime.now(TZ).isoformat(),
+            "recorded_at": clock().isoformat(),
+            "missed_open": pd.Timestamp(day) in missed,
             "feed_asof": str(day),
             "recovered": day < today,
         }

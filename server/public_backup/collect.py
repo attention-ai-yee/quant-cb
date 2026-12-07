@@ -58,6 +58,57 @@ def same_session(a,day):
     stamp=a[30]
     return bool(re.fullmatch(r"\d{14}",stamp) and stamp[:8]==day.replace("-","") and stamp[8:] >= "150000")
 
+def listing_values(listing, em_close, close):
+    """A listing has no date. Only corroborate an independently dated closing bar."""
+    if not listing or not re.fullmatch(r"(?:1[5-9]|2[0-3]):[0-5]\d:[0-5]\d", str(listing.get("ticktime"))):
+        return None
+    if em_close is None or abs(float(em_close) - close) > .00051:
+        return None
+    try:
+        values = [float(listing[k]) for k in ("open","high","low","trade","settlement","volume","amount")]
+    except (KeyError, ValueError, TypeError):
+        return None
+    values[-2] /= 10
+    values[-1] /= 10000
+    return values
+
+
+def exchange_open(day, state=Path("/var/lib/quant-cb")):
+    """Use the archived exchange calendar, including explicit closed dates."""
+    import pyarrow.parquet as pq
+    pointer = state / "forward-v1/active.json"
+    if pointer.is_file():
+        revision = json.loads(pointer.read_text())["id"]
+        if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]{0,63}", revision):
+            raise ValueError("Invalid active correction")
+        state = state / "forward-v1/corrections" / revision / "state"
+    for path in sorted((state / "forward-inputs").glob("*/announced_calendar.parquet"), reverse=True):
+        if path.parent.name > day or not path.with_name("manifest.json").is_file():
+            continue
+        flags = [str(r["is_open"]) for r in pq.read_table(path, columns=["cal_date", "is_open"]).to_pylist()
+                 if str(r["cal_date"]) == day.replace("-", "")]
+        if flags:
+            if flags not in (["0"], ["1"]):
+                raise ValueError("Invalid exchange calendar")
+            return flags == ["1"]
+        # Older calendars have shorter forward coverage.
+        break
+    return None
+
+
+def capture_status(summary, calendar_open):
+    if summary["same_session_both_market_indices"]:
+        if (calendar_open is not False and not summary["errors"] and summary["traded"]
+                and summary["em_valuation_prefix_universe"] and summary["em_listed_prefix_universe"]
+                and summary["traded_sina_seven_field_matches"] == summary["traded"]
+                and not summary["traded_em_close_differences"] and not summary["traded_no_em_valuation"]):
+            return "complete"
+    elif (calendar_open is False and not summary["traded"] and not summary["em_valuation_prefix_universe"]
+          and not any(str(v).startswith(summary["observation"].replace("-", "")) for v in summary.get("index_timestamps", {}).values())
+          and not summary["tencent_same_day_quotes"] and not summary["sina_same_day_quotes"]):
+        return "closed"
+    return "partial"
+
 class Capture:
     def __init__(self, directory, day):
         self.directory = directory
@@ -73,7 +124,9 @@ class Capture:
                 response = self.http.get(url, params=params, timeout=(5, 15), headers={"Referer":"https://finance.sina.com.cn/"} if url.startswith("https://hq.sinajs.cn/list=") else {})
                 response.raise_for_status()
                 break
-            except requests.RequestException:
+            except requests.RequestException as exc:
+                if exc.response is not None and exc.response.status_code == 403:
+                    raise
                 if attempt == 2:
                     raise
                 time.sleep(1+attempt)
@@ -158,10 +211,22 @@ class Capture:
         ids=sorted(set(sina)|set(valuation)|listed)
         tx={}
         dated_sina={}
+        forbidden = set()
+        denied_batches = []
         for j in range(0,len(ids),60):
             query=",".join(dfcode(c) for c in ids[j:j+60])
             tx.update(self.query(f"tencent-{j//60}",lambda:parse_tx(self.get(f"tencent-{j//60}",TENCENT+query).decode("gb18030")),{}))
-            dated_sina.update(self.query(f"sina-quoted-{j//60}",lambda:parse_sina_quotes(self.get(f"sina-quoted-{j//60}","https://hq.sinajs.cn/list="+query).decode("gb18030")),{}))
+            name = f"sina-quoted-{j//60}"
+            def quotes():
+                try:
+                    return parse_sina_quotes(self.get(name,"https://hq.sinajs.cn/list="+query).decode("gb18030"))
+                except requests.HTTPError as exc:
+                    if exc.response is None or exc.response.status_code != 403:
+                        raise
+                    forbidden.update(ids[j:j+60])
+                    denied_batches.append(name)
+                    return {}
+            dated_sina.update(self.query(name, quotes, {}))
         rows=[]
         for c in ids:
             a=tx.get(c)
@@ -185,14 +250,22 @@ class Capture:
                 row["quote_source"]="Tencent"
                 row["vol_source"]="Tencent whole lots"
                 row["tencent_whole_lots"]=row["vol"]
+            sv = None
             if fresh_sina:
                 # The dated Sina quote reports individual bonds, including fractional lots on SZ.
                 sv=[float(sq[i]) for i in [1,4,5,3,2,8,9]]
                 sv[-2]/=10
                 sv[-1]/=10000
+            elif c in forbidden and current and active_session:
+                sv = listing_values(sina.get(c), valuation.get(c, {}).get("FCLOSE"), row["close"])
+                if sv is not None:
+                    row["sina_corroboration"] = "catalog; date anchored by Tencent and Eastmoney"
+            if sv is not None:
                 if current:
                     tol=[.00051]*5+[.500001,.00051]
                     row["sina_matching_fields"]=sum(x is not None and abs(x-y)<=t for x,y,t in zip(vals,sv,tol))
+                    if row["vol"] == 0 and sv[-2] > 0 and row["sina_matching_fields"] != 7:
+                        self.errors[f"volume-{c}"] = "Sina reports trades but Tencent reports zero lots"
                     if row["sina_matching_fields"]==7:
                         row["vol"]=sv[-2]
                         row["vol_source"]="Sina individual bonds / 10, Tencent agrees within half a lot"
@@ -204,7 +277,12 @@ class Capture:
                 er=valuation[c]
                 row.update({k:er.get(k) for k in ['FCLOSE','SWAPVALUE','SWAPOR','PUREBONDVALUE','PUREBONDOR']})
             rows.append(row)
-        fields=['code','date','in_sina','in_em_listed','tencent_time','same_day_tencent','sina_quote_time','same_day_sina','quote_source','vol_source','tencent_whole_lots',*F,'sina_matching_fields','FCLOSE','SWAPVALUE','SWAPOR','PUREBONDVALUE','PUREBONDOR']
+        # With the dated Sina endpoint unavailable, every listed instrument must
+        # have a dated Tencent observation or we cannot rule out a missed trade.
+        missing_dates = sorted(c for c in forbidden & listed if c not in tx or not same_session(tx[c],self.day))
+        if active_session and missing_dates:
+            self.errors["uncorroborated-listed"] = missing_dates
+        fields=['code','date','in_sina','in_em_listed','tencent_time','same_day_tencent','sina_quote_time','same_day_sina','sina_corroboration','quote_source','vol_source','tencent_whole_lots',*F,'sina_matching_fields','FCLOSE','SWAPVALUE','SWAPOR','PUREBONDVALUE','PUREBONDOR']
         fn=self.directory/"public.csv"
         with fn.open("w",encoding="utf-8",newline="") as f:
             writer=csv.DictWriter(f,fieldnames=fields); writer.writeheader();writer.writerows(rows)
@@ -222,16 +300,11 @@ class Capture:
                  "public_csv_sha256":hashlib.sha256(fn.read_bytes()).hexdigest(),
                  "amount_units":"Tencent 10,000 CNY; Sina amount CNY / 10000. Tencent volume lots; Sina bonds / 10.",
                  "valuation_units":"FCLOSE/SWAPVALUE/PUREBONDVALUE per 100 CNY face. SWAPOR/PUREBONDOR percentage points. Public modeled bond floor is not equivalent to Tushare.",
-                 "sina_catalog":self.sina_catalog,"errors":self.errors,"sources":self.raw}
+                 "sina_quote_http_403":denied_batches,"sina_catalog":self.sina_catalog,"errors":self.errors,"sources":self.raw}
+        summary["exchange_open"] = self.query("calendar", lambda: exchange_open(self.day), None)
+        summary["status"] = capture_status(summary, summary["exchange_open"])
         write(self.directory/"manifest.json",summary)
-        if active_session:
-            return (not self.errors and bool(fresh_trades and valuation and listed)
-                    and summary["traded_sina_seven_field_matches"] == len(fresh_trades)
-                    and not summary["traded_em_close_differences"]
-                    and not summary["traded_no_em_valuation"])
-        # Both benchmark clocks from a prior day typically indicate a closure. Do not declare a valid trading day.
-        return bool(anchor.get('000001.SH') and anchor.get('399001.SZ') and
-                    anchor['000001.SH'][30][:8]==anchor['399001.SZ'][30][:8]<self.day.replace("-","") and not valuation)
+        return summary["status"] in ("complete", "closed")
 
 def main():
     stamp=now()

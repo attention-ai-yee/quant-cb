@@ -99,3 +99,35 @@ def test_bad_patch_cannot_modify_active_revision(tmp_path):
         corrections.json_read(books / "days" / str(d) / "meta.json")["recorded_at"]
         == "original"
     )
+
+
+def test_preventive_repair_refuses_changed_ledger(tmp_path):
+    day = date(2031, 12, 31)
+    books = tmp_path / "forward-v1"
+    original = books / "days" / str(day)
+    corrections.write(
+        original / "meta.json", {"recorded_at": "original", "recovered": False}
+    )
+    (original / "trades.csv").write_text("original")
+
+    def compute(state, *args):
+        revised = state / "forward-v1/days" / str(day)
+        corrections.write(revised / "meta.json", {})
+        (revised / "trades.csv").write_text("different")
+
+    with pytest.raises(ValueError, match="未启用"):
+        corrections.version(
+            tmp_path,
+            "repair",
+            day,
+            "new",
+            "preventive",
+            None,
+            [day],
+            {"base": "base", "revision": "sign"},
+            datetime.now(runner.TZ),
+            compute=compute,
+            require_identical_ledgers=True,
+        )
+    assert (original / "trades.csv").read_text() == "original"
+    assert not (books / "active.json").exists()

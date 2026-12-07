@@ -1,0 +1,8 @@
+[Unit]
+Description=Check Tushare access before market open and daily collection
+[Timer]
+OnCalendar=*-*-* 08:20:00 Asia/Shanghai
+OnCalendar=*-*-* 16:45:00 Asia/Shanghai
+Persistent=true
+[Install]
+WantedBy=timers.target

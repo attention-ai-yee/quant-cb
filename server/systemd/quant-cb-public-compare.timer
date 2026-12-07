@@ -1,0 +1,8 @@
+[Unit]
+Description=Catch up outstanding public and primary comparisons
+[Timer]
+OnBootSec=4min
+OnUnitInactiveSec=30min
+Unit=quant-cb-public-compare.service
+[Install]
+WantedBy=timers.target

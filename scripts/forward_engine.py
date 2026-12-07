@@ -359,6 +359,7 @@ def run_all(
     include_c3=True,
     first_signal=None,
     ledger_since=None,
+    missed_openings=frozenset(),
 ):
     """Replay from inception, optionally retaining only recent daily ledger rows."""
     start, end = pd.Timestamp(start), pd.Timestamp(end)
@@ -398,8 +399,13 @@ def run_all(
     for i, d in enumerate(days):
         frame = market.slice(d)
         rows = {r.Index: r for r in frame.itertuples()}
+        available = d not in missed_openings
         for account in engines.values():
-            account.opening(d, rows, marks)
+            if available:
+                account.opening(d, rows, marks)
+            else:
+                for code in sorted(account.pending):
+                    account.records["events"].append((d, code, "signal_unavailable_at_open"))
         live = frame[(frame.vol > 0) & (frame.close > 0)].close
         marks.update(live.to_dict())
         cols = [code_index[c] for c in frame.index]
@@ -409,8 +415,8 @@ def run_all(
         data["blocked"][i, cols] = frame.f11_new_only
         risks = {}
         for j, r in zip(cols, rows.values()):
-            data["buy"][i, j] = executable(r, True, cfg)
-            data["sell"][i, j] = executable(r, False, cfg)
+            data["buy"][i, j] = available and executable(r, True, cfg)
+            data["sell"][i, j] = available and executable(r, False, cfg)
             reason = event_reasons(r, cfg)
             if reason:
                 risks[r.Index] = reason

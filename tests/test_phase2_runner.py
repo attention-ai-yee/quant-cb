@@ -171,7 +171,15 @@ def test_same_fictional_session_never_refills_booked_orders(tmp_path, monkeypatc
     monkeypatch.setattr(feed, "load_market", bounded)
     monkeypatch.setattr(models, "admission", lambda: {"included": False})
     record = {"revision": "synthetic"}
-    assert runner.process_day(tmp_path, first, first, sessions, record, first)
+    assert runner.process_day(
+        tmp_path,
+        first,
+        first,
+        sessions,
+        record,
+        first,
+        clock=lambda: datetime(2019, 1, 4, 20, tzinfo=runner.TZ),
+    )
     assert runner.process_day(tmp_path, first, second, sessions, record, second)
     folder = tmp_path / "forward-v1/days" / str(second)
     byte_contract = {f.name: f.read_bytes() for f in folder.iterdir()}
