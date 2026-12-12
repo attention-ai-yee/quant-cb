@@ -13,10 +13,9 @@ from pathlib import Path
 
 PENDING = Path("/var/lib/quant-cb-valuation-wait")
 WAIT = re.compile(
-    r"ALERT quant-cb forward daily: ValueError: ([0-9]{4})([0-9]{2})([0-9]{2}) "
+    r"(?:WAIT|ALERT) quant-cb forward daily: ValueError: ([0-9]{4})([0-9]{2})([0-9]{2}) "
     r"日终估值尚未发布，保留原始行情并等待重试"
 )
-REVISION = re.compile(r"[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}")
 DAY = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}")
 
 
@@ -42,17 +41,9 @@ def mark_pending(directory, day):
 
 
 def active_state(state):
-    root = state / "forward-v1"
-    pointer = root / "active.json"
-    if not pointer.is_file():
-        return state
-    revision = json.loads(pointer.read_text(encoding="utf-8"))["id"]
-    if not isinstance(revision, str) or not REVISION.fullmatch(revision):
-        raise ValueError("active.json 包含无效更正编号")
-    active = root / "corrections" / revision / "state"
-    if not active.is_dir():
-        raise ValueError("活动更正状态目录缺失")
-    return active
+    sys.path.insert(0, "/opt/quant-cb/project")
+    from forward_cb.state import active_state as resolve
+    return resolve(state)
 
 
 def sealed(state, day):
@@ -92,15 +83,17 @@ def run(command, state, directory, output, error):
             output.flush()
             last = line
         result = child.wait()
-    if result == 1:
+    if result in (1, 75):
         day = pending_date(last)
         if day:
             try:
                 mark_pending(directory, day)
             except OSError as exc:
                 print(f"创建估值等待标记失败：{exc}", file=error, flush=True)
+                return 1
             else:
                 return 75
+        return 1
     elif result == 0:
         try:
             cleanup(active_state(state), directory, error)

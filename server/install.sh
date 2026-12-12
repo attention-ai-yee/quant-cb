@@ -31,7 +31,7 @@ for timer in "${timers[@]}"; do units+=("quant-cb-$timer.timer"); done
 if [[ $mode == install ]]; then
     install -d -m 0700 -o quant-cb -g quant-cb /var/lib/quant-cb-incidents
     systemctl daemon-reload
-    systemd-analyze verify "${units[@]}" quant-cb@daily.service quant-cb@weekly.service quant-cb-feishu@dispatch.service
+    systemd-analyze verify "${units[@]}" quant-cb@daily.service quant-cb@weekly.service quant-cb@monthly.service quant-cb-feishu@dispatch.service quant-cb-observations.service
     systemctl enable --now "${units[@]}"
 else
     for unit in "${units[@]}"; do

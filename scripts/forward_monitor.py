@@ -12,6 +12,7 @@ from zoneinfo import ZoneInfo
 import pandas as pd
 import requests
 import yaml
+import numpy as np
 from public_notices import collect
 
 from quant_cb.config import load
@@ -68,10 +69,70 @@ def check_quote(code, day, row):
         "second_open": float(bar[1]),
         "second_close": float(bar[2]),
         "url": rsp.url,
+        "second_bar": bar,
         "matches": bool(
             max(abs(float(bar[1]) - row.open), abs(float(bar[2]) - row.close)) < 0.00051
         ),
     }
+
+
+def prepare_market(day):
+    """Only unsealed, failed observations may be superseded. Retain the entire attempt."""
+    raw = STATE / "market" / str(day)
+    if not raw.exists():
+        if (STATE / "forward-inputs" / str(day) / "manifest.json").is_file():
+            raise ValueError(f"{day} 已封存输入缺少原始行情")
+        return True
+    summary = raw / "summary.json"
+    if summary.exists():
+        info = json.loads(summary.read_text(encoding="utf8"))
+        checks = json.loads((raw / "crosscheck.json").read_text(encoding="utf8"))
+        if (
+            checks
+            and all(x["matches"] for x in checks)
+            and not any(info.get(k) for k in ("mismatches", "vwap", "invalid"))
+            and not (raw / "review-required.json").exists()
+        ):
+            return False
+    if (STATE / "forward-inputs" / str(day) / "manifest.json").is_file():
+        raise ValueError(f"{day} 已封存行情须登记更正")
+    archive = (
+        STATE / "market-attempts" / str(day) / datetime.now(TZ).strftime("%H%M%S-%f")
+    )
+    archive.parent.mkdir(parents=True, exist_ok=True)
+    raw.rename(archive)
+    return True
+
+
+def invalid_bars(bars):
+    fields = ["open", "high", "low", "close", "pre_close", "amount"]
+    live = bars.vol.gt(0)
+    bad = ~np.isfinite(bars.vol) | bars.vol.lt(0) | (bars.vol.eq(0) & bars.amount.gt(0))
+    prices = bars[fields]
+    bad |= live & (
+        ~np.isfinite(prices).all(axis=1)
+        | prices.le(0).any(axis=1)
+        | bars.high.lt(bars[["open", "close", "low"]].max(axis=1))
+        | bars.low.gt(bars[["open", "close", "high"]].min(axis=1))
+    )
+    return sorted(bars.loc[bad, "ts_code"])
+
+
+def check_sample(active, day, previous, unusual):
+    books = STATE / "forward-v1/days" / str(previous)
+    priority = set()
+    for name in ("holdings", "orders"):
+        path = books / (name + ".csv")
+        if path.is_file():
+            frame = pd.read_csv(path)
+            priority.update(frame.loc[frame.account.str.startswith("C"), "code"])
+    chosen = set(unusual)
+    for exchange in ("SH", "SZ"):
+        codes = sorted(c for c in active.index if c.endswith("." + exchange))
+        for pool in ([c for c in codes if c in priority], codes):
+            if pool:
+                chosen.add(pool[day.toordinal() % len(pool)])
+    return sorted(chosen)
 
 
 def day_report(client, cfg, day, previous_calendar_day):
@@ -112,9 +173,8 @@ def day_report(client, cfg, day, previous_calendar_day):
     unit_bad = active.index[
         ~vwap.between(active.low * (1 - tol), active.high * (1 + tol))
     ]
-    bad_prices = (
-        active[["open", "high", "low", "close", "pre_close"]].fillna(0) <= 0
-    ).any(axis=1)
+    invalid = invalid_bars(bars[bars.ts_code.isin(scope.index)])
+    bad_prices = active.index.isin(invalid)
     move = (active.close / active.pre_close - 1).abs()
     unusual = active.index[
         bad_prices
@@ -126,13 +186,6 @@ def day_report(client, cfg, day, previous_calendar_day):
     ]
     missing = sorted(set(listed) - set(active.index))
     checks = []
-    for exchange in ("SH", "SZ"):
-        group = active[active.index.str.endswith("." + exchange)]
-        if not group.empty:
-            code = group.index[0]
-            checks.append(check_quote(code, day, group.loc[code]))
-    # Collect non-trading-day disclosures as well. These are indexed titles as observed.
-    notices = collect("bond_category", previous_calendar_day + DAY, day)
     raw = STATE / "market" / str(day)
     for name, frame in (
         ("cb_daily", bars),
@@ -140,6 +193,15 @@ def day_report(client, cfg, day, previous_calendar_day):
         ("index_daily", index),
     ):
         save(raw / f"{name}.csv", frame.to_csv(index=False))
+    if not invalid:
+        for code in check_sample(active, day, previous_calendar_day, unusual):
+            checks.append(check_quote(code, day, active.loc[code]))
+            save(
+                raw / "crosscheck.json",
+                json.dumps(checks, ensure_ascii=False, indent=2),
+            )
+    # Collect non-trading-day disclosures as well. These are indexed titles as observed.
+    notices = collect("bond_category", previous_calendar_day + DAY, day)
     for name, obj in (("notices", notices), ("crosscheck", checks)):
         save(raw / f"{name}.json", json.dumps(obj, ensure_ascii=False, indent=2))
     a7 = {
@@ -147,6 +209,7 @@ def day_report(client, cfg, day, previous_calendar_day):
         "listed_without_trades": missing,
         "vwap_outside_range": list(unit_bad),
         "missing_fields": bars.isna().sum().to_dict(),
+        "invalid_bars": invalid,
     }
     save(raw / "exceptions.json", json.dumps(a7, ensure_ascii=False, indent=2))
     mismatches = sum(not r["matches"] for r in checks)
@@ -191,11 +254,16 @@ def day_report(client, cfg, day, previous_calendar_day):
         "missing": len(missing),
         "checked": len(checks),
         "mismatches": mismatches,
+        "invalid": len(invalid),
+        "provider_fallbacks": getattr(client, "log", []),
+        "status": "review"
+        if (invalid or mismatches or len(unit_bad) or not checks)
+        else "checked",
         "collected": datetime.now(TZ).isoformat(),
         "index_close": dict(zip(index.ts_code, index.close)),
     }
     save(raw / "summary.json", json.dumps(summary, ensure_ascii=False, indent=2))
-    print(f"daily {day} OK ({len(active)} traded)", flush=True)
+    print(f"daily {day} {summary['status']} ({len(active)} traded)", flush=True)
 
 
 def periods(kind, sessions, start, cutoff, today):

@@ -1,0 +1,23 @@
+[Unit]
+Description=Audit active quant-cb inputs, ledgers and operations
+After=quant-cb@daily.service quant-cb-public-compare.service quant-cb@weekly.service quant-cb@monthly.service
+
+[Service]
+Type=oneshot
+User=quant-cb
+Group=quant-cb
+StateDirectory=quant-cb-observations
+StateDirectoryMode=0750
+WorkingDirectory=/opt/quant-cb/project
+Environment=PYTHONPATH=/opt/quant-cb/project/src:/opt/quant-cb/project/scripts
+Environment=OPENBLAS_NUM_THREADS=1
+Environment=OMP_NUM_THREADS=1
+Environment=PYTHONDONTWRITEBYTECODE=1
+ExecStart=/opt/quant-cb/venv/bin/python -m server.status --output /var/lib/quant-cb-observations
+ExecStopPost=-+/opt/quant-cb/alerts/dispatch-feishu observations
+TimeoutStartSec=30min
+ProtectSystem=strict
+ProtectHome=yes
+NoNewPrivileges=yes
+PrivateTmp=yes
+UMask=0027

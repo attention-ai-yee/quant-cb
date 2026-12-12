@@ -2,8 +2,10 @@
 
 import hashlib
 import json
+import os
 import re
-from datetime import timedelta
+from datetime import datetime, timedelta
+from zoneinfo import ZoneInfo
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
@@ -14,12 +16,14 @@ import requests
 from quant_cb.announcements import coupon_schedule
 from quant_cb.config import load
 from quant_cb.pit import build
-from quant_cb.provider import BOND_FIELDS, PROBES, Client
+from quant_cb.provider import BOND_FIELDS, PROBES
 from quant_cb.store import TABLES, Store
 from quant_cb.strategy import instrument_mask
 from quant_cb.v1_rules import ratio_from_clause
 
+from .continuity import Provider
 from .notices import observe
+from .terminal import verified_events
 
 BASE = Path("data/window_audit")
 FULL_HASH = "43c2a1ab019241c50ddff386f915b306964ca58b0ff2a369c90b6d77fa38da85"
@@ -28,7 +32,8 @@ EM_URL = "https://datacenter-web.eastmoney.com/api/data/v1/get"
 
 
 def file_hash(path):
-    return hashlib.sha256(path.read_bytes()).hexdigest()
+    with path.open("rb") as stream:
+        return hashlib.file_digest(stream, "sha256").hexdigest()
 
 
 def check_batch(path):
@@ -63,12 +68,16 @@ def em_terms():
 
 
 def notice_kind(title):
+    title = re.sub(r"\s+", "", title)
     if re.search(
-        "董事会决议|议案|律师|法律意见|理财|回售|是否|拟不|可能|预计|提示性公告.*条件|前次",
+        "董事会决议|议案|律师|法律意见|理财|回售|是否|拟不|可能|预计|提示性公告.*条件|前次|尚未|拟提前|拟行使|不确定|届满|未触发",
         title,
     ):
         return None
-    if re.search("不提前赎回|不行使.{0,16}赎回权|暂不.{0,4}赎回", title):
+    if re.search(
+        "不(?:予|再|进行|实施|行使|提前|对|选择|有条件){0,3}.{0,16}赎回|放弃.{0,12}赎回权",
+        title,
+    ):
         return "公告不强赎"
     if re.search("到期.{0,12}(兑付|赎回)", title):
         return "公告到期赎回"
@@ -79,7 +88,7 @@ def notice_kind(title):
     return None
 
 
-def decisions(notices, basic, em, stamp):
+def decisions(notices, basic, em, stamp, *, review=None):
     calls, terms, stops, clocks = [], [], [], []
     for item in notices:
         title = item["title"]
@@ -94,7 +103,17 @@ def decisions(notices, basic, em, stamp):
         kind = notice_kind(title)
         stop = bool(
             re.search(r"停止交易|最后一个交易日|最后交易日|终止上市|摘牌", title)
+            and not re.search(
+                "拟终止|可能|预计|存在.*风险|尚未|不予|不再|是否|申请终止|股票.{0,8}终止上市",
+                title,
+            )
         )
+        if (
+            review is not None
+            and not (kind or stop)
+            and re.search("重整|违约|还本付息|终止上市|摘牌|停止交易|赎回", title)
+        ):
+            review.append(dict(id=item["id"], reason="非决定或需核实", title=title))
         if not (kind or stop):
             continue
         choices = basic[
@@ -103,7 +122,14 @@ def decisions(notices, basic, em, stamp):
             & (basic.delist_date.isna() | basic.delist_date.ge(ann))
             & basic.cb_type.eq("CB")
         ]
-        named = choices[choices.bond_short_name.astype(str).map(title.__contains__)]
+        named = choices[
+            choices.bond_short_name.fillna("").map(lambda s: bool(s and s in title))
+            | choices.ts_code.str[:6].map(title.__contains__)
+        ]
+        if named.empty and not re.search("可转换公司债|可转换债|可转债|转债", title):
+            if review is not None:
+                review.append(dict(id=item["id"], reason="证券对象不明", title=title))
+            continue
         choices = named if len(named) else choices
         if choices.empty:
             continue
@@ -265,7 +291,96 @@ def merge_calls(notices, source):
     return grouped.first().reset_index()
 
 
-def sync_day(state, day):
+def verify_equities(scoped, bars, stocks, adjustment, suspended, stamp, held=()):
+    required = set(
+        scoped.loc[
+            scoped.ts_code.isin(set(bars.loc[bars.vol.gt(0), "ts_code"]) | set(held)),
+            "stk_code",
+        ]
+    )
+    if not suspended.empty:
+        if not suspended.trade_date.astype(str).eq(stamp).all():
+            raise ValueError(f"{stamp} 停牌日期不符")
+        required -= set(suspended.loc[suspended.suspend_type.eq("S"), "ts_code"])
+    for table, field in ((stocks, "close"), (adjustment, "adj_factor")):
+        if (
+            table.ts_code.duplicated().any()
+            or not table.trade_date.astype(str).eq(stamp).all()
+        ):
+            raise ValueError(f"{stamp} 正股 {field} 日期或唯一性错误")
+        usable = table.loc[np.isfinite(table[field]) & table[field].gt(0), "ts_code"]
+        missing = sorted(required - set(usable))
+        if missing:
+            raise ValueError(f"{stamp} 正股 {field} 缺失且无停牌证据 {missing[:12]}")
+
+
+def balance_observations(state, day, lower, provider, *, observed=None):
+    """Requery overlapping publication dates without backdating first observations."""
+    stamp = day.strftime("%Y%m%d")
+    begin = max(
+        load().backtest.holdout_end + timedelta(days=1), day - timedelta(days=31)
+    )
+    start = min(lower, begin.strftime("%Y%m%d"))
+    observed = observed or datetime.now(ZoneInfo("Asia/Shanghai")).date()
+    if observed < day:
+        raise ValueError("余额观察时间早于收盘")
+    recent = provider("cb_share", {"start_date": lower, "end_date": stamp})
+    overlap = (
+        provider("cb_share", {"start_date": start, "end_date": stamp})
+        if start < lower
+        else recent.iloc[:0]
+    )
+    keys = TABLES["cb_share"][1]
+    response = pd.concat([recent, overlap], ignore_index=True).drop_duplicates(
+        [*keys, "remain_size"]
+    )
+    current = response.loc[response.publish_date.between(start, stamp)].copy()
+    if (
+        current.duplicated(keys).any()
+        or current[keys].isna().any().any()
+        or current.end_date.gt(stamp).any()
+        or not np.isfinite(current.remain_size.astype(float)).all()
+        or current.remain_size.lt(0).any()
+    ):
+        raise ValueError(f"{day} 余额披露重复、日期或金额异常")
+    earlier = [
+        pd.read_parquet(p, columns=[*keys, "remain_size"])
+        for p in sorted((state / "forward-inputs").glob("*/cb_share.parquet"))
+        if start <= p.parent.name.replace("-", "") < stamp
+    ]
+    late = current.publish_date.lt(lower)
+    changed, stale = [], []
+    if earlier:
+        prior = pd.concat(earlier, ignore_index=True).drop_duplicates(keys, keep="last")
+        known = prior.set_index(keys).remain_size
+        aligned = known.reindex(pd.MultiIndex.from_frame(current[keys]))
+        aligned.index = current.index
+        modified = aligned.notna() & current.remain_size.ne(aligned)
+        changed = current.loc[modified, [*keys, "remain_size"]].to_dict("records")
+        # Older releases arriving after a more recent balance must not roll that balance back.
+        obsolete = current.end_date.lt(
+            current.ts_code.map(prior.groupby("ts_code").end_date.max()).fillna("")
+        )
+        stale = current.loc[obsolete & aligned.isna(), [*keys, "remain_size"]].to_dict(
+            "records"
+        )
+        current = current.loc[aligned.isna() & ~obsolete]
+        late = late.reindex(current.index)
+    current = current.assign(forward_observed=observed.strftime("%Y%m%d"))
+    return current, {
+        "window_start": start,
+        "observed_on": str(observed),
+        "received": len(response),
+        "daily_rows": len(recent),
+        "overlap_rows": len(overlap),
+        "new": len(current),
+        "late": current.loc[late, keys].to_dict("records"),
+        "quarantined_revisions": changed,
+        "superseded": stale,
+    }
+
+
+def sync_day(state, day, *, client=None):
     """Archive each source batch once. A failure leaves no published daily input."""
     state = Path(state)
     dest = state / "forward-inputs" / str(day)
@@ -285,9 +400,18 @@ def sync_day(state, day):
     if not (monitored / "summary.json").exists():
         raise RuntimeError(f"{day} 缺少已完成行情审计")
     checks = json.loads((monitored / "crosscheck.json").read_text(encoding="utf8"))
-    if not checks or not all(c["matches"] for c in checks):
+    summary = json.loads((monitored / "summary.json").read_text(encoding="utf8"))
+    if (
+        not checks
+        or not all(c["matches"] for c in checks)
+        or summary["vwap"]
+        or summary["mismatches"]
+        or summary.get("invalid", 0)
+    ):
         raise ValueError(f"{day} 行情跨源抽查未通过")
-    client = Client()
+    if client is None:
+        client = Provider(state)
+        client.begin(day)
     provider = client.frame
     cal = provider(
         "trade_cal",
@@ -318,7 +442,14 @@ def sync_day(state, day):
     issuers = set(active.stk_code)
     codes = sorted(active.ts_code)
     bars = pd.read_csv(monitored / "cb_daily.csv", dtype={"trade_date": str})
-    bars, value_fills = closing_values(bars, stamp, provider)
+    try:
+        bars, value_fills = closing_values(bars, stamp, provider)
+    except ValueError as exc:
+        if "补估值时" in str(exc) and "冲突" in str(exc):
+            (monitored / "review-required.json").write_text(
+                json.dumps({"reason": str(exc)}, ensure_ascii=False), encoding="utf8"
+            )
+        raise
     indices = pd.read_csv(monitored / "index_daily.csv", dtype={"trade_date": str})
     em = em_terms()
     contracts = basics.loc[:, TERMS.split(",")].copy()
@@ -328,13 +459,15 @@ def sync_day(state, day):
     adjustment = provider(
         "adj_factor", {"trade_date": stamp}, "ts_code,trade_date,adj_factor"
     )
-    if (
-        stocks.empty
-        or adjustment.empty
-        or not set(stocks.loc[stocks.ts_code.isin(issuers), "ts_code"])
-        <= set(adjustment.ts_code)
-    ):
-        raise ValueError(f"{day} 正股收盘价或复权因子不完整")
+    suspended = provider("suspend_d", {"trade_date": stamp})
+    prior = (
+        state
+        / "forward-v1/days"
+        / str(pd.Timestamp(before.max()).date())
+        / "holdings.csv"
+    )
+    held = pd.read_csv(prior).code if prior.is_file() else ()
+    verify_equities(scoped, bars, stocks, adjustment, suspended, stamp, held)
     bounds = {"start_date": lower, "end_date": stamp}
     ratings = pd.concat(
         [
@@ -346,7 +479,32 @@ def sync_day(state, day):
     ratings = ratings[ratings.ann_date.between(lower, stamp)]
     sectors = provider("index_member_all", {"is_new": "Y"})
     notices, notice_evidence = observe(state, pd.Timestamp(before.max()).date(), day)
-    ledgers = decisions(notices, basics, em, stamp)
+    review = []
+    ledgers = decisions(notices, basics, em, stamp, review=review)
+    confirmations = (
+        Path(os.getenv("QUANT_CB_TERMINALS", "/etc/quant-cb/terminal")) / f"{day}.json"
+    )
+    verified = verified_events(confirmations, basics, stamp)
+    for key, rows in verified.items():
+        if key == "cb_call":
+            ledgers[key] = merge_calls(ledgers[key], rows)
+        elif key == "redemption_terms" and not ledgers[key].empty:
+            combined = pd.concat([ledgers[key], rows], ignore_index=True)
+            if (
+                combined.groupby(["ts_code", "ann_date"])[
+                    ["pay_date", "gross_per_bond"]
+                ]
+                .nunique()
+                .gt(1)
+                .any()
+                .any()
+            ):
+                raise ValueError("核实金额与原赎回计划冲突")
+            ledgers[key] = combined.drop_duplicates(
+                ["ts_code", "ann_date"], keep="last"
+            )
+        else:
+            ledgers[key] = rows
     # Prefer disclosed personal net prices when the structured API is available.
     try:
         source = provider("cb_call", bounds)
@@ -362,7 +520,7 @@ def sync_day(state, day):
                 ["ts_code", "ann_date", "is_call", "call_date", "call_price_tax"],
             ]
             ledgers["cb_call"] = merge_calls(ledgers["cb_call"], source)
-    balances = provider("cb_share", bounds)
+    balances, balance_audit = balance_observations(state, day, lower, provider)
     symbol_changes = provider("namechange", bounds)
     frames = dict(
         cb_basic=basics[PROBES["cb_basic"][1].split(",")],
@@ -373,9 +531,9 @@ def sync_day(state, day):
         daily=stocks[stocks.ts_code.isin(issuers)],
         adj_factor=adjustment[adjustment.ts_code.isin(issuers)],
         cb_rating=ratings,
-        cb_share=balances[balances.publish_date.between(lower, stamp)],
+        cb_share=balances,
         namechange=symbol_changes[symbol_changes.ann_date.between(lower, stamp)],
-        suspend_d=provider("suspend_d", {"trade_date": stamp}),
+        suspend_d=suspended,
         index_member_all=sectors[sectors.ts_code.isin(issuers)],
         **ledgers,
     )
@@ -400,6 +558,12 @@ def sync_day(state, day):
             "notices_sha256": file_hash(monitored / "notices.json"),
             "notice_observations_sha256": file_hash(notice_evidence),
             "newly_visible_notices": len(notices),
+            "notice_review": review,
+            "balance_audit": balance_audit,
+            "verified_terminal": json.loads(confirmations.read_text(encoding="utf8"))
+            if verified
+            else None,
+            "provider_fallbacks": [*summary.get("provider_fallbacks", []), *client.log],
             "files": {p.name: file_hash(p) for p in sorted(batch.glob("*.parquet"))},
         }
         (batch / "manifest.json").write_text(
@@ -457,8 +621,14 @@ class ForwardStore:
                 "cb_call",
                 "bond_halt",
                 "redemption_terms",
+                "terminal",
+                "restructuring",
             }:
                 f["available_date"] = f.available_date.clip(lower=observed)
+                if api == "cb_share" and "forward_observed" in f:
+                    f["available_date"] = f.available_date.where(
+                        f.available_date.ge(f.forward_observed), f.forward_observed
+                    )
             frames.append(f)
             # The same static contracts and constituents are reobserved daily.
             # Compact by original natural key without assuming any release is exhaustive.

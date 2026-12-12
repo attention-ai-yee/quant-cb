@@ -10,6 +10,10 @@ import pandas as pd
 from quant_cb.config import load
 from quant_cb.engine import executable
 from quant_cb.strategy import event_reasons, fee
+from scripts.forward_rules import account_config
+
+from .reconciliation import benchmark_points, reconcile_opening, valid_holdings
+from .feed import file_hash
 
 
 def account_parts(name):
@@ -81,11 +85,16 @@ def verdicts(metrics, ic, months):
 def inspect_day(folder, previous, previous_orders, previous_holdings, state):
     """Check cash, marked holdings, opening executions and pending risk exits independently."""
     meta = json.loads((folder / "meta.json").read_text(encoding="utf8"))
+    if "hashes" in meta and meta["hashes"] != {
+        f.name: file_hash(f) for f in folder.iterdir() if f.name != "meta.json"
+    }:
+        raise ValueError(f"{folder.name} 账本文件摘要不符")
     ac = pd.read_csv(folder / "accounts.csv").set_index("account")
     holdings = pd.read_csv(folder / "holdings.csv")
     trades = pd.read_csv(folder / "trades.csv")
     orders = pd.read_csv(folder / "orders.csv")
     flows = pd.read_csv(folder / "cashflows.csv")
+    events = pd.read_csv(folder / "events.csv")
     session = pd.Timestamp(folder.name)
     panel = pd.read_parquet(state / "forward-pit" / (folder.name + ".parquet")).xs(
         session, level="day"
@@ -101,13 +110,26 @@ def inspect_day(folder, previous, previous_orders, previous_holdings, state):
         or not np.isfinite(ac[["cash", "nav", "cash_share"]]).all().all()
     ):
         raise ValueError("日账日期或金额无效")
-    benchmark = pd.read_parquet(
-        state / "forward-inputs" / folder.name / "index_daily.parquet"
+    for table in (trades, orders, holdings, flows, events):
+        if (
+            not table.account.isin(ac.index).all()
+            or not table.day.eq(folder.name).all()
+        ):
+            raise ValueError("流水账户或日期与日账不符")
+    index_change, quote_gap, yesterday = benchmark_points(
+        state, meta["first"], folder.name, cfg.backtest.benchmark_index
     )
-    benchmark = benchmark.loc[benchmark.ts_code.eq(cfg.backtest.benchmark_index)]
-    if len(benchmark) != 1 or not benchmark[["close", "pre_close"]].gt(0).all().all():
-        raise ValueError("缺少核验 B1 所需的指数点位")
-    index_change = benchmark.close.iloc[0] / benchmark.pre_close.iloc[0]
+    if (previous is None) != (meta["first"] == folder.name) or (
+        previous is not None and not previous.day.eq(yesterday).all()
+    ):
+        raise ValueError("日账起点或前交易日错误")
+    prior = (
+        None
+        if previous is None
+        else pd.read_parquet(state / "forward-pit" / (yesterday + ".parquet")).xs(
+            pd.Timestamp(yesterday), level="day"
+        )
+    )
     cal = pd.read_parquet(
         state / "forward-inputs" / folder.name / "announced_calendar.parquet"
     )
@@ -129,13 +151,19 @@ def inspect_day(folder, previous, previous_orders, previous_holdings, state):
     for name, r in ac.iterrows():
         kind, capital = account_parts(name)
         if kind == "B1":
-            anchor = capital if previous is None else previous.at[name, "nav"]
             output.append(
                 {
                     "day": folder.name,
                     "account": name,
-                    "ledger": bool(np.isclose(r.nav, anchor * index_change, rtol=1e-8)),
-                    "fills": not trades.account.eq(name).any(),
+                    "ledger": bool(
+                        np.isclose(r.nav, capital * index_change, rtol=1e-8)
+                        and r.cash == r["count"] == r.cash_share == 0
+                    ),
+                    "index_pre_close_gap": quote_gap,
+                    "fills": not any(
+                        x.account.eq(name).any()
+                        for x in (trades, orders, holdings, flows)
+                    ),
                     "risk": True,
                     "timely": timely,
                     "recovered": meta["recovered"],
@@ -143,7 +171,7 @@ def inspect_day(folder, previous, previous_orders, previous_holdings, state):
                 }
             )
             continue
-        account_cfg = cfg.for_mode("real", "B2") if kind == "B2" else cfg
+        account_cfg = account_config(cfg, kind, capital)
         h = holdings[holdings.account.eq(name)]
         t = trades[trades.account.eq(name)]
         o = orders[orders.account.eq(name)]
@@ -158,11 +186,18 @@ def inspect_day(folder, previous, previous_orders, previous_holdings, state):
         cash += t.amount.where(t.side.eq("sell"), -t.amount).sum() - t.fee.sum()
         ledger = (
             abs(cash - r.cash) < 1e-5
+            and r.cash >= -1e-6
+            and np.isclose(r.cash_share * r.nav, r.cash, atol=1e-6, rtol=1e-10)
             and abs(r.nav - r.cash - h.value.sum()) < 1e-5
             and len(h) == r["count"]
             and (
                 h.empty
-                or np.allclose(h.lots * cfg.execution.lot_bonds * h.mark, h.value)
+                or np.allclose(
+                    h.lots * cfg.execution.lot_bonds * h.mark,
+                    h.value,
+                    atol=1e-6,
+                    rtol=1e-10,
+                )
             )
         )
         qty = past.lots.to_dict()
@@ -189,15 +224,51 @@ def inspect_day(folder, previous, previous_orders, previous_holdings, state):
                 and np.isclose(
                     tr.price,
                     row.open * (1 + cfg.execution.slippage * (1 if buy else -1)),
+                    atol=1e-8,
+                    rtol=1e-10,
                 )
-                and np.isclose(tr.amount, tr.lots * cfg.execution.lot_bonds * tr.price)
+                and np.isclose(
+                    tr.amount,
+                    tr.lots * cfg.execution.lot_bonds * tr.price,
+                    atol=1e-6,
+                    rtol=1e-10,
+                )
                 and np.isclose(
                     tr.slippage,
                     tr.lots * cfg.execution.lot_bonds * abs(tr.price - row.open),
+                    atol=1e-8,
+                    rtol=1e-10,
                 )
-                and np.isclose(tr.fee, fee(tr.amount, account_cfg, tr.code))
+                and np.isclose(
+                    tr.fee, fee(tr.amount, account_cfg, tr.code), atol=1e-8, rtol=1e-10
+                )
             )
         settled = set(account_flows.loc[account_flows.kind.ne("coupon"), "code"])
+        instructions = (
+            previous_orders.loc[previous_orders.account.eq(name)]
+            if previous_orders is not None
+            else o.iloc[:0]
+        )
+        errors, outcomes = reconcile_opening(
+            name,
+            cfg,
+            capital,
+            kind,
+            capital if previous is None else previous.at[name, "cash"],
+            past,
+            instructions,
+            t,
+            o,
+            events.loc[events.account.eq(name)],
+            panel,
+            prior,
+            session,
+            meta,
+            settled,
+        )
+        if kind != "B2" and not valid_holdings(h, panel, account_cfg):
+            errors.append("position_limits")
+        fills &= not errors
         qty = {c: q for c, q in qty.items() if c not in settled and abs(q) > 1e-8}
         ledger &= set(h.code) == set(qty) and not h.code.duplicated().any()
         for holding in h.itertuples():
@@ -207,8 +278,10 @@ def inspect_day(folder, previous, previous_orders, previous_holdings, state):
                 if bar.vol > 0 and bar.close > 0
                 else past.mark.get(holding.code, np.nan)
             )
-            ledger &= np.isclose(holding.mark, expected) and np.isclose(
-                holding.lots, qty.get(holding.code, np.nan)
+            ledger &= np.isclose(
+                holding.mark, expected, atol=1e-8, rtol=1e-10
+            ) and np.isclose(
+                holding.lots, qty.get(holding.code, np.nan), atol=1e-8, rtol=1e-10
             )
         risk = True
         if previous_orders is not None:
@@ -240,7 +313,9 @@ def inspect_day(folder, previous, previous_orders, previous_holdings, state):
                 "day": folder.name,
                 "account": name,
                 "ledger": bool(ledger),
-                "fills": fills,
+                "fills": bool(fills),
+                "order_errors": ",".join(errors),
+                "order_outcomes": json.dumps(outcomes, sort_keys=True),
                 "risk": risk,
                 "timely": timely,
                 "recovered": meta["recovered"],
@@ -265,6 +340,8 @@ def render_month(state, first, through, output):
     navs, trades, checks, month_ends = [], [], [], []
     for p in folders:
         info = json.loads((p / "meta.json").read_text(encoding="utf8"))
+        if info["first"] != str(first):
+            raise ValueError("封存基准起点与登记首日不符")
         manifest = json.loads(
             (state / "forward-inputs" / p.name / "manifest.json").read_text(
                 encoding="utf8"
@@ -351,6 +428,24 @@ def render_month(state, first, through, output):
         [pd.read_csv(p / "cashflows.csv") for p in folders], ignore_index=True
     )
     flow.to_csv(output / "cashflows.csv", index=False)
+    settlements = [
+        row
+        for p in folders
+        if (p / "settlements.json").exists()
+        for row in json.loads((p / "settlements.json").read_text(encoding="utf8"))
+    ]
+    (output / "settlements.json").write_text(
+        json.dumps(settlements, ensure_ascii=False, indent=2) + "\n", encoding="utf8"
+    )
+    quality = [
+        row
+        for p in folders
+        if (p / "feature-quality.json").exists()
+        for row in json.loads((p / "feature-quality.json").read_text(encoding="utf8"))
+    ]
+    (output / "feature-quality.json").write_text(
+        json.dumps(quality, ensure_ascii=False, indent=2) + "\n", encoding="utf8"
+    )
     q = simulations.groupby(["capital", "frequency"])[
         ["cagr", "max_drawdown"]
     ].quantile([0.05, 0.25, 0.5, 0.75, 0.95])
@@ -382,6 +477,10 @@ def render_month(state, first, through, output):
     lines.append("累计执行核验异常账户：" + ("、".join(failed) or "无") + "。")
     lines.append(
         f"已记录现金流中使用估算到账金额 {int(audit.estimated_settlements.sum())} 笔。"
+    )
+    lines.append(
+        f"[终止结算分项及估算依据](settlements.json) · [C3 特征质量](feature-quality.json)，"
+        f"缺失率超过阈值的特征日共 {sum(bool(row['over_threshold']) for row in quality)} 项。"
     )
     for d in decisions:
         names = "、".join(d["selected"]) or "无"

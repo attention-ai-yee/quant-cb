@@ -1,7 +1,11 @@
 """Single-clock paper accounts and fixed-seed controls on a point-in-time market."""
 
+import hashlib
+import json
 from collections import defaultdict
 from concurrent.futures import ThreadPoolExecutor
+from tempfile import NamedTemporaryFile
+from pathlib import Path
 
 import numpy as np
 import pandas as pd
@@ -16,7 +20,8 @@ from research_random import Inputs, Settings, replay, summarize
 
 from quant_cb.engine import Order, Result, executable
 from quant_cb.holdout_report import _benchmark
-from quant_cb.settlement import SettlementDataError, terminal_settlement
+from quant_cb.settlement import SettlementDataError
+from forward_cb.terminal import checked_settlement as terminal_settlement
 from quant_cb.strategy import event_reasons, fee, universe
 
 
@@ -32,6 +37,7 @@ class Account:
         self.issuers = {}
         self.weights = {}
         self.payable = defaultdict(list)
+        self.settlements = []
         self.records = {
             k: []
             for k in ("nav", "trades", "orders", "events", "cashflows", "holdings")
@@ -168,6 +174,22 @@ class Account:
             )
             if outcome is not None:
                 credit = q * e.lot_bonds * outcome.price
+                self.settlements.append(
+                    dict(
+                        day=str(day.date()),
+                        code=c,
+                        kind=outcome.kind,
+                        bonds=float(q * e.lot_bonds),
+                        price=float(outcome.price),
+                        credit=float(credit),
+                        date_proxy=bool(outcome.date_proxy),
+                        estimated=outcome.components is not None,
+                        interest_tax_rate=e.coupon_tax_rate
+                        if outcome.components is not None
+                        else None,
+                        components=outcome.components,
+                    )
+                )
                 self.cash += credit
                 self.records["cashflows"].append(
                     (
@@ -193,7 +215,9 @@ class Account:
             self.records["holdings"].append(
                 (day, c, q, marks[c], q * e.lot_bonds * marks[c])
             )
-        for c in set(self.positions) | set(self.pending):
+        # A set's iteration order changes between processes. The order of
+        # simultaneous risk exits must be reproducible across daily replays.
+        for c in sorted(set(self.positions) | set(self.pending)):
             order = self.pending.get(c)
             if c not in rows or (
                 rows[c].f11_new_only and order and order.goal > self.positions.get(c, 0)
@@ -280,8 +304,22 @@ def settlement_quantity_checks(inputs, tiers):
     return checks
 
 
-def controls(data, cfg, workers=4):
-    codes = data["codes"]
+def fixed_rankings(codes, cache=None):
+    """Only the deterministic permutation is reusable. Never cache a NAV or an order."""
+    if cache is not None:
+        key = hashlib.sha256(json.dumps(["sha256-v1", codes]).encode()).hexdigest()
+        path = cache / (key + ".ranks")
+        if path.is_file():
+            buf = path.read_bytes()
+            if (
+                len(buf) == 32 + 8000 * len(codes)
+                and hashlib.sha256(key.encode() + buf[32:]).digest() == buf[:32]
+            ):
+                return (
+                    np.frombuffer(buf, dtype="<i8", offset=32)
+                    .reshape(1000, len(codes))
+                    .copy()
+                )
     orders = np.array(
         [
             sorted(range(len(codes)), key=lambda i: fixed_score(seed, codes[i]))
@@ -289,6 +327,19 @@ def controls(data, cfg, workers=4):
         ],
         dtype="int64",
     )
+    if cache is not None:
+        cache.mkdir(parents=True, exist_ok=True)
+        buf = orders.astype("<i8", copy=False).tobytes()
+        with NamedTemporaryFile(dir=cache, delete=False) as out:
+            out.write(hashlib.sha256(key.encode() + buf).digest())
+            out.write(buf)
+        Path(out.name).replace(path)
+    return orders
+
+
+def controls(data, cfg, workers=4):
+    codes = data["codes"]
+    orders = fixed_rankings(codes, data.get("cache_dir"))
     groups = []
     for capital in (20000, 40000):
         for freq in ("weekly", "monthly"):
@@ -340,8 +391,12 @@ def controls(data, cfg, workers=4):
                 annual, dd = summarize(nav, capital)
                 return capital, freq, i + 1, nav[-1], annual, dd
 
+            def batch(start, compute=one):
+                return [compute(i) for i in range(start, start + 25)]
+
             with ThreadPoolExecutor(max_workers=workers) as pool:
-                groups.extend(pool.map(one, range(1000)))
+                for block in pool.map(batch, range(0, 1000, 25)):
+                    groups.extend(block)
     return pd.DataFrame(
         groups, columns=["capital", "frequency", "seed", "nav", "cagr", "max_drawdown"]
     )
@@ -360,6 +415,7 @@ def run_all(
     first_signal=None,
     ledger_since=None,
     missed_openings=frozenset(),
+    cache_dir=None,
 ):
     """Replay from inception, optionally retaining only recent daily ledger rows."""
     start, end = pd.Timestamp(start), pd.Timestamp(end)
@@ -405,7 +461,9 @@ def run_all(
                 account.opening(d, rows, marks)
             else:
                 for code in sorted(account.pending):
-                    account.records["events"].append((d, code, "signal_unavailable_at_open"))
+                    account.records["events"].append(
+                        (d, code, "signal_unavailable_at_open")
+                    )
         live = frame[(frame.vol > 0) & (frame.close > 0)].close
         marks.update(live.to_dict())
         cols = [code_index[c] for c in frame.index]
@@ -511,6 +569,7 @@ def run_all(
                     records.clear()
     data.update(
         codes=codes,
+        cache_dir=cache_dir,
         coupons=np.array(coupons, dtype=float).reshape(-1, 4),
         settlement_tiers=settlement_tiers,
         rates=np.array([cfg.execution.commission_rate[c[-2:]] for c in codes]),
@@ -528,6 +587,11 @@ def run_all(
         accounts[f"B1-{c // 1000}k"] = b1
     return {
         "accounts": accounts,
+        "settlements": [
+            dict(row, account=f"{k}-{c // 1000}k")
+            for (k, c), a in engines.items()
+            for row in a.settlements
+        ],
         "random": controls(data, cfg, random_workers),
         "weekly_pool": pd.concat(pools, ignore_index=True)
         if pools

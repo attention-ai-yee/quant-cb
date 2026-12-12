@@ -3,7 +3,6 @@ import csv
 import gzip
 import hashlib
 import json
-import os
 import re
 import sys
 import tempfile
@@ -58,6 +57,12 @@ def same_session(a,day):
     stamp=a[30]
     return bool(re.fullmatch(r"\d{14}",stamp) and stamp[:8]==day.replace("-","") and stamp[8:] >= "150000")
 
+
+def listed_on(record, day):
+    """Delisting is effective at the start of the date. Always keep observed trades."""
+    start, end = record["LISTING_DATE"], record["DELIST_DATE"]
+    return bool(start and start[:10] <= day and (not end or end[:10] > day))
+
 def listing_values(listing, em_close, close):
     """A listing has no date. Only corroborate an independently dated closing bar."""
     if not listing or not re.fullmatch(r"(?:1[5-9]|2[0-3]):[0-5]\d:[0-5]\d", str(listing.get("ticktime"))):
@@ -76,12 +81,9 @@ def listing_values(listing, em_close, close):
 def exchange_open(day, state=Path("/var/lib/quant-cb")):
     """Use the archived exchange calendar, including explicit closed dates."""
     import pyarrow.parquet as pq
-    pointer = state / "forward-v1/active.json"
-    if pointer.is_file():
-        revision = json.loads(pointer.read_text())["id"]
-        if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]{0,63}", revision):
-            raise ValueError("Invalid active correction")
-        state = state / "forward-v1/corrections" / revision / "state"
+    sys.path.insert(0, "/opt/quant-cb/project")
+    from forward_cb.state import active_state
+    state = active_state(state)
     for path in sorted((state / "forward-inputs").glob("*/announced_calendar.parquet"), reverse=True):
         if path.parent.name > day or not path.with_name("manifest.json").is_file():
             continue
@@ -206,9 +208,9 @@ class Capture:
         sina=self.query("sina",self.sina,{})
         valuation=self.query("em-valuation",lambda:self.em("valuation","RPTA_WEB_KZZ_LS",VALS,{"filter":"(DATE='"+self.day+"')"}),{})
         basic=self.query("em-catalog",lambda:self.em("catalog","RPT_BOND_CB_LIST",TERMS,{}),{})
-        listed={c for c,r in basic.items() if r['LISTING_DATE'] and r['LISTING_DATE'][:10]<=self.day and
-                (not r['DELIST_DATE'] or r['DELIST_DATE'][:10]>=self.day)}
-        ids=sorted(set(sina)|set(valuation)|listed)
+        listed = {c for c, r in basic.items() if listed_on(r, self.day)}
+        removed = {c for c, r in basic.items() if (r["DELIST_DATE"] or "")[:10] == self.day}
+        ids=sorted(set(sina)|set(valuation)|listed|removed)
         tx={}
         dated_sina={}
         forbidden = set()
@@ -302,6 +304,7 @@ class Capture:
                  "valuation_units":"FCLOSE/SWAPVALUE/PUREBONDVALUE per 100 CNY face. SWAPOR/PUREBONDOR percentage points. Public modeled bond floor is not equivalent to Tushare.",
                  "sina_quote_http_403":denied_batches,"sina_catalog":self.sina_catalog,"errors":self.errors,"sources":self.raw}
         summary["exchange_open"] = self.query("calendar", lambda: exchange_open(self.day), None)
+        summary["effective_delistings"] = sorted(removed)
         summary["status"] = capture_status(summary, summary["exchange_open"])
         write(self.directory/"manifest.json",summary)
         return summary["status"] in ("complete", "closed")

@@ -17,6 +17,7 @@ Environment=PYTHONDONTWRITEBYTECODE=1
 Environment=OPENBLAS_NUM_THREADS=1
 LoadCredential=webhook:/etc/quant-cb/feishu-webhook
 ExecStart=/opt/quant-cb/venv/bin/python /opt/quant-cb/continuity/provider_health.py
+ExecStopPost=-+/opt/quant-cb/alerts/dispatch-feishu provider-health
 TimeoutStartSec=4min
 Restart=on-failure
 RestartSec=10min

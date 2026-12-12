@@ -12,7 +12,7 @@ from zoneinfo import ZoneInfo
 import requests
 from quant_cb.provider import PROBES
 
-STATE = Path(os.environ["STATE_DIRECTORY"])
+STATE = Path(os.getenv("STATE_DIRECTORY", "/var/lib/quant-cb-provider-health"))
 TZ = ZoneInfo("Asia/Shanghai")
 REQUIRED = ("trade_cal", "cb_basic", "cb_daily", "daily", "adj_factor", "index_daily",
             "cb_rating", "cb_share", "namechange", "suspend_d", "index_member_all")
@@ -22,9 +22,9 @@ def atomic(path, data):
     tmp.write_text(json.dumps(data, ensure_ascii=False, indent=2) + "\n", encoding="utf8")
     tmp.replace(path)
 
-def probe(api):
+def probe(api, credential="TUSHARE_TOKEN"):
     params, fields = PROBES[api]
-    token = os.environ.get("TUSHARE_TOKEN")
+    token = os.environ.get(credential)
     if not token:
         return api, "凭据缺失"
     for attempt in range(2):
@@ -63,7 +63,7 @@ def send(text):
         code=data.get("code",data.get("StatusCode"))
         if response.status_code != 200 or type(code) is not int or code != 0:
             raise RuntimeError("Feishu rejected notification")
-    except (ValueError,requests.RequestException) as exc:
+    except (ValueError,requests.RequestException):
         raise RuntimeError("Feishu transport or response error") from None
     print("Feishu accepted provider-health notification (code=0)",flush=True)
 
@@ -72,16 +72,24 @@ def run():
     day=now.date()
     with ThreadPoolExecutor(max_workers=2) as pool:
         checks=dict(pool.map(probe, REQUIRED))
+        alternate = {}
+        if os.environ.get("TUSHARE_BACKUP_TOKEN") and os.environ["TUSHARE_BACKUP_TOKEN"] != os.environ.get("TUSHARE_TOKEN"):
+            alternate = dict(pool.map(lambda api: probe(api, "TUSHARE_BACKUP_TOKEN"), REQUIRED))
     failed={k:v for k,v in checks.items() if v!="正常"}
     history=STATE/"checks"
     history.mkdir(exist_ok=True)
-    atomic(history/(now.strftime("%Y%m%dT%H%M%S%f")+".json"),{"at":now.isoformat(),"checks":checks})
+    missing = [k for k in failed if alternate.get(k) != "正常"]
+    atomic(history/(now.strftime("%Y%m%dT%H%M%S%f")+".json"),{
+        "at":now.isoformat(),"checks":checks,"alternate":alternate, "uncovered":missing,
+        "estimated_expiry":os.environ["TUSHARE_ESTIMATED_EXPIRY"],
+    })
     path=STATE/"delivery.json"
     state=json.loads(path.read_text()) if path.exists() else {}
     messages=[]
-    if failed and (state.get("failures")!=failed or state.get("day")!=day.isoformat()):
+    if failed and (state.get("failures")!=failed or state.get("day")!=day.isoformat()
+                   or state.get("uncovered")!=missing):
         messages.append("【可转债 · 数据源预警】Tushare 已知样本检查异常："+"，".join(f"{k}（{v}）" for k,v in failed.items())+
-                        "。请检查账号权限或接口服务；正式任务另做当日数据完整性核验。")
+                        "。主备均不可读的接口为 " + ("、".join(missing) or "无") + "。请核实当日数据完整性。")
     elif not failed and state.get("failures"):
         messages.append("【可转债 · 数据源恢复】Tushare 11 个必需接口均已恢复读取。请查看当日日报确认缺口是否补齐。")
     deadline=date.fromisoformat(os.environ["TUSHARE_ESTIMATED_EXPIRY"])
@@ -94,7 +102,8 @@ def run():
                         f"本次检查 {len(REQUIRED)-len(failed)}/11 个必需接口可读。请核对到期后有效积分及权限，避免收盘数据中断。")
     if messages:
         send("\n\n".join(messages))
-    atomic(path, {"day":str(day),"failures":failed,"reminder":marker if threshold is not None else None})
+    atomic(path, {"day":str(day),"failures":failed,"uncovered":missing,
+                  "reminder":marker if threshold is not None else None})
     print(f"Probed {len(checks)} endpoints, failed={len(failed)}, estimated_expiry={deadline}, days={days}",flush=True)
 
 if __name__=="__main__":

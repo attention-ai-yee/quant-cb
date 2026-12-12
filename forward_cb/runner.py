@@ -4,6 +4,7 @@ import argparse
 import calendar
 import json
 import os
+import re
 import sqlite3
 import sys
 from contextlib import closing
@@ -15,6 +16,8 @@ from zoneinfo import ZoneInfo
 import pandas as pd
 
 from forward_cb.publication import ROOT, publish, registration
+from forward_cb.continuity import Provider
+from forward_cb.terminal import check_label_evidence
 
 sys.path.insert(0, str(ROOT / "scripts"))
 TZ = ZoneInfo("Asia/Shanghai")
@@ -112,8 +115,60 @@ def missed_openings(days_dir, sessions):
     return missed
 
 
+def exit_layout(frame, path):
+    """Use the archived display order of simultaneous risk exits, never archived values.
+
+    Only run after every calculation. No buy, cash amount, quantity or instruction
+    is taken from an older book. The byte guard still compares every output field.
+    """
+    original = pd.read_csv(path, dtype=str)
+    if not len(frame) or len(original) != len(frame):
+        return frame, []
+    changes = []
+    order = list(range(len(frame)))
+    for account, rows in frame.groupby("account", sort=False):
+        slots = rows.index[rows.reason.astype(str).str.startswith("E")]
+        if len(slots) < 2:
+            continue
+        before, after = original.loc[slots], frame.loc[slots]
+        if "side" in rows and not (
+            after.side.eq("sell").all() and before.side.eq("sell").all()
+        ):
+            continue
+        if "target" in rows and not after.target.eq(0).all():
+            continue
+        if (
+            not before.account.eq(account).all()
+            or before.code.duplicated().any()
+            or after.code.duplicated().any()
+            or set(before.code) != set(after.code)
+        ):
+            continue
+        if before.code.tolist() != after.code.tolist():
+            lookup = dict(zip(after.code, slots))
+            for slot, code in zip(slots, before.code):
+                order[slot] = lookup[code]
+            changes.append(
+                {
+                    "file": path.name,
+                    "account": account,
+                    "computed": after.code.tolist(),
+                    "display": before.code.tolist(),
+                }
+            )
+    return frame.iloc[order], changes
+
+
 def process_day(
-    state, first, day, sessions, record, today, *, clock=lambda: datetime.now(TZ)
+    state,
+    first,
+    day,
+    sessions,
+    record,
+    today,
+    *,
+    clock=lambda: datetime.now(TZ),
+    layout=None,
 ):
     from forward_engine import run_all
 
@@ -159,10 +214,37 @@ def process_day(
             if day in score_dates:
                 store = feed.open_store(state, day)
                 try:
-                    scores = models.score_dates(store, market, cfg, [day])
+                    dates = pd.DatetimeIndex([day])
+                    eligible, missing, retention = models.features(
+                        store, market, models.bounded_config(cfg, dates[-1]), dates
+                    )
+                    scores = models.predict_frame(
+                        pd.concat(
+                            [eligible, retention], verify_integrity=True
+                        ).sort_index(),
+                        cfg,
+                    )
+                    eligible.droplevel("day").to_json(
+                        staged / "feature-ranks.json",
+                        orient="index",
+                        double_precision=15,
+                    )
+                    missing.to_json(
+                        staged / "feature-quality.json",
+                        orient="records",
+                        date_format="iso",
+                    )
+                    if missing.over_threshold.any():
+                        print(
+                            f"{day} C3 特征缺失超过阈值 {missing.loc[missing.over_threshold, 'feature'].tolist()}"
+                        )
                 finally:
                     store.db.close()
-                scores.to_csv(staged / "model_scores.csv", float_format="%.17g")
+                scores.to_csv(
+                    staged / "model_scores.csv",
+                    float_format="%.17g",
+                    lineterminator="\n",
+                )
                 earlier.append(scores)
             predictions = pd.concat(earlier, verify_integrity=True)
         results = run_all(
@@ -176,7 +258,18 @@ def process_day(
             include_c3=included,
             ledger_since=past[-2] if len(past) > 1 else day,
             missed_openings=missed,
+            cache_dir=state / "replay-cache",
         )
+        (staged / "settlements.json").write_text(
+            json.dumps(
+                [row for row in results["settlements"] if row["day"] == str(day)],
+                ensure_ascii=False,
+                indent=2,
+                allow_nan=False,
+            ),
+            encoding="utf8",
+        )
+        presentation = []
         for attr, name in (
             ("nav", "accounts"),
             ("holdings", "holdings"),
@@ -196,18 +289,22 @@ def process_day(
             current = pd.concat(rows, ignore_index=True)
             if attr == "nav":
                 current = safety_today(current, saved)
-            current.to_csv(staged / f"{name}.csv", index=False)
+            if layout is not None and name in {"trades", "events", "orders"}:
+                current, changes = exit_layout(current, layout / f"{name}.csv")
+                presentation.extend(changes)
+            current.to_csv(staged / f"{name}.csv", index=False, lineterminator="\n")
         r = results["random"]
         if len(r) != 4000 or r.duplicated(["capital", "frequency", "seed"]).any():
             raise ValueError("随机对照截面不完整")
-        r.to_csv(staged / "random.csv", index=False)
+        r.to_csv(staged / "random.csv", index=False, lineterminator="\n")
         prices = snapshots(state, day)
         if week:
             snap = models.weekly_snapshot(market, cfg, day, predictions)
-            snap.to_csv(staged / "weekly_snapshot.csv")
+            snap.to_csv(staged / "weekly_snapshot.csv", lineterminator="\n")
             prices = pd.concat([prices, snap]) if not prices.empty else snap
+        check_label_evidence(market, cfg, prices, weeks)
         models.weekly_ic(market, cfg, prices, weeks).to_csv(
-            staged / "weekly_ic.csv", index=False
+            staged / "weekly_ic.csv", index=False, lineterminator="\n"
         )
         # Reject revisions that would silently alter a previously booked NAV.
         if day != first:
@@ -231,6 +328,8 @@ def process_day(
             "missed_open": pd.Timestamp(day) in missed,
             "feed_asof": str(day),
             "recovered": day < today,
+            "historical_exit_display_order": presentation,
+            "hashes": {f.name: feed.file_hash(f) for f in sorted(staged.iterdir())},
         }
         (staged / "meta.json").write_text(
             json.dumps(meta, indent=2) + "\n", encoding="utf8"
@@ -281,15 +380,11 @@ def execute(kind, state, now, *, registration_fn=registration, client=None):
 
     from forward_cb import feed
     from quant_cb.config import load
-    from quant_cb.provider import Client
 
     canonical = state
-    pointer = canonical / "forward-v1/active.json"
-    if pointer.is_file():
-        active = json.loads(pointer.read_text(encoding="utf8"))
-        state = canonical / "forward-v1/corrections" / active["id"] / "state"
-        if not state.is_dir():
-            raise ValueError("已登记的更正状态不存在")
+    from forward_cb.state import active_state
+
+    state = active_state(canonical)
     cfg = load()
     today = now.date()
     cutoff = today if now.hour >= 18 else today - DAY
@@ -297,38 +392,53 @@ def execute(kind, state, now, *, registration_fn=registration, client=None):
     if kind == "registration":
         record = registration_fn(canonical, now)
         return "signed" if record else "unsigned"
-    client = client or Client()
+    client = client or Provider(state)
     # Calendar only. No prices are requested after the close under processing.
     sunday = today + DAY * (6 - today.weekday())
     calendar_days = old.session_calendar(client, anchor, sunday)
     days = [d for d in calendar_days if anchor < d <= cutoff]
     old.STATE = state
     old.PHASE = "交易所收盘行情监测。账户记录见已签署前向计划的独立账本。"
+    registration_error = None
+    try:
+        record = registration_fn(canonical, now)
+    except Exception as exc:
+        if kind != "daily":
+            raise
+        # A Git outage must not also lose a complete day's data collection.
+        record, registration_error = None, exc
+    first = None
+    if record:
+        if not calendar_days or calendar_days[-1] <= cutoff:
+            calendar_days = old.session_calendar(client, anchor, sunday + DAY * 14)
+        first = first_signal(
+            calendar_days, cutoff, datetime.fromisoformat(record["effective"])
+        )
     if kind == "daily":
         for day in days:
-            if not (state / "market" / str(day) / "summary.json").exists():
+            if isinstance(client, Provider):
+                client.begin(day)
+            if old.prepare_market(day):
                 old.day_report(
                     client, cfg, day, calendar_days[calendar_days.index(day) - 1]
                 )
-            feed.sync_day(state, day)
-    record = registration_fn(canonical, now)
+            if isinstance(client, Provider):
+                feed.sync_day(state, day, client=client)
+            else:
+                feed.sync_day(state, day)
+            if first is not None and day >= first:
+                process_day(state, first, day, calendar_days, record, today)
+    if registration_error is not None:
+        raise registration_error
     if kind in ("weekly", "monthly"):
         for key, dates in old.periods(kind, calendar_days, anchor + DAY, cutoff, today):
             old.rollup(kind, key, dates)
     if not record:
         return "unsigned: data monitoring only"
-    if not calendar_days or calendar_days[-1] <= cutoff:
-        calendar_days = old.session_calendar(client, anchor, sunday + DAY * 14)
-    first = first_signal(
-        calendar_days, cutoff, datetime.fromisoformat(record["effective"])
-    )
     if first is None:
         return "signed: awaiting first signal close"
     days = [d for d in days if d >= first]
-    if kind == "daily":
-        for day in days:
-            process_day(state, first, day, calendar_days, record, today)
-    elif kind == "weekly":
+    if kind == "weekly":
         for d in days:
             if (
                 close_flags(calendar_days, d)[0]
@@ -337,7 +447,7 @@ def execute(kind, state, now, *, registration_fn=registration, client=None):
                 ).is_file()
             ):
                 raise ValueError(f"缺少周末收盘截面 {d}")
-    else:
+    elif kind == "monthly":
         from forward_cb.monthly import render_month
 
         for key, through in monthly_ready(days, first, today, calendar_days):
@@ -450,6 +560,12 @@ def main():
                 if isinstance(exc, (ValueError, FileNotFoundError))
                 else type(exc).__name__
             )
+            if kind == "daily" and re.fullmatch(
+                r"ValueError: \d{8} 日终估值尚未发布，保留原始行情并等待重试", msg
+            ):
+                status = "waiting"
+                print(f"WAIT quant-cb forward daily: {msg}", flush=True)
+                raise SystemExit(75) from None
             status = "failed"
             try:
                 alert(kind, msg)

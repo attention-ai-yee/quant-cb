@@ -52,6 +52,7 @@ def test_monthly_report_reconciles_synthetic_cash_and_detects_missed_exit(tmp_pa
         "orders": "day signal code target unit reason rank account",
         "holdings": "day code lots mark value account",
         "cashflows": "day code kind amount date_estimated amount_estimated account",
+        "events": "day code reason account",
     }
     for i, day in enumerate(days):
         d = root / day
@@ -59,6 +60,7 @@ def test_monthly_report_reconciles_synthetic_cash_and_detects_missed_exit(tmp_pa
         (d / "meta.json").write_text(
             json.dumps(
                 {
+                    "first": days[0],
                     "recorded_at": f"{day}T18:05:00+08:00",
                     "feed_asof": day,
                     "week_end": False,
@@ -70,8 +72,14 @@ def test_monthly_report_reconciles_synthetic_cash_and_detects_missed_exit(tmp_pa
         inputs = tmp_path / "forward-inputs" / day
         inputs.mkdir(parents=True)
         pd.DataFrame(
-            {"ts_code": ["000832.CSI"], "close": [100.0], "pre_close": [100.0]}
+            {"ts_code": ["000832.CSI"], "close": [100.0], "pre_close": [99.9999]}
         ).to_parquet(inputs / "index_daily.parquet")
+        if i == 0:
+            base = tmp_path / "forward-inputs/2025-01-29"
+            base.mkdir()
+            pd.read_parquet(inputs / "index_daily.parquet").to_parquet(
+                base / "index_daily.parquet"
+            )
         (inputs / "manifest.json").write_text(
             json.dumps({"previous": days[0] if i else "2025-01-29"})
         )
@@ -92,6 +100,9 @@ def test_monthly_report_reconciles_synthetic_cash_and_detects_missed_exit(tmp_pa
                 "stock_price": 12.0,
                 "rating": "AA",
                 "stop_notice": True,
+                "industry": "行业",
+                "issuer": "发行人",
+                "f11_new_only": False,
             },
             index=pd.MultiIndex.from_tuples(
                 [(pd.Timestamp(day), code)], names=["day", "code"]
@@ -156,6 +167,20 @@ def test_monthly_report_reconciles_synthetic_cash_and_detects_missed_exit(tmp_pa
         and metrics.at[account, "max_drawdown"] > 0
     )
     assert json.loads((out / "decisions.json").read_text()) == []
+    checks = pd.read_csv(out / "execution.csv")
+    assert checks.loc[checks.account.eq("B1-20k"), "ledger"].all()
+    assert (
+        checks.loc[checks.account.eq("B1-20k"), "index_pre_close_gap"]
+        .abs()
+        .gt(0.00009)
+        .all()
+    )
+    index_path = tmp_path / "forward-inputs" / days[1] / "index_daily.parquet"
+    prices = pd.read_parquet(index_path)
+    prices.assign(close=101.0).to_parquet(index_path)
+    render_month(tmp_path, *days, tmp_path / "wrong-index")
+    assert not pd.read_csv(tmp_path / "wrong-index/metrics.csv").execution_ok.any()
+    prices.to_parquet(index_path)
     pd.DataFrame(columns=columns["orders"].split()).to_csv(
         d / "orders.csv", index=False
     )

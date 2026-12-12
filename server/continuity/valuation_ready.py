@@ -1,6 +1,4 @@
 """systemd condition. Wake the signed daily runner when primary closing valuations arrive."""
-import json
-import re
 import sys
 from datetime import date
 from pathlib import Path
@@ -12,12 +10,9 @@ VALUES = ("cb_value", "cb_over_rate", "bond_value", "bond_over_rate")
 
 
 def oldest_unsealed(state, pending):
-    pointer = state / "forward-v1/active.json"
-    if pointer.is_file():
-        correction = json.loads(pointer.read_text())["id"]
-        if not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}", correction):
-            raise ValueError("Invalid correction id")
-        state = state / "forward-v1/corrections" / correction / "state"
+    sys.path.insert(0, "/opt/quant-cb/project")
+    from forward_cb.state import active_state
+    state = active_state(state)
     for marker in sorted(pending.glob("????-??-??.pending")):
         day = date.fromisoformat(marker.stem)
         if not (state / "forward-inputs" / day.isoformat() / "manifest.json").is_file():
@@ -45,9 +40,12 @@ def main():
     day = oldest_unsealed(STATE, PENDING)
     if day is None:
         return 1  # An ExecCondition exit of 1 skips the daily run.
-    sys.path.insert(0, "/opt/quant-cb/project/src")
-    from quant_cb.provider import Client
-    return 0 if ready(day, Client().frame) else 1
+    sys.path[:0] = ["/opt/quant-cb/project", "/opt/quant-cb/project/src"]
+    from forward_cb.continuity import Provider
+    from quant_cb.provider import BOND_FIELDS
+    client = Provider(STATE)
+    client.begin(day)
+    return 0 if ready(day, lambda api, params, fields: client.frame(api, params, BOND_FIELDS)) else 1
 
 
 if __name__ == "__main__":

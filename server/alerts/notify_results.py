@@ -125,7 +125,7 @@ def scheduled_status(root, effective, now, first_book):
         else:
             yield "awaiting-signal/"+str(day), lambda:[
                 f"【可转债模拟收盘进度】{day}",
-                "今日收盘日账尚未封存，信号确认后另发。"
+                "正在核对收盘行情和估值。估值尚未发布时每 15 分钟重试，日账封存后另发正式信号。"
             ]
         return
 
@@ -134,6 +134,11 @@ def account_summary(folder, calendar_path):
     meta = load(folder/"meta.json")
     day = meta["day"]
     header = [f"【可转债模拟收盘信号】{day}"]
+    quality = folder / "feature-quality.json"
+    if quality.is_file():
+        missing = [row["feature"] for row in load(quality) if row["over_threshold"]]
+        if missing:
+            header.append("C3 原始特征缺失率超过 5% " + "、".join(missing))
     next_day = None
     if calendar_path.is_file():
         _, sessions = calendar_dates(calendar_path)
@@ -197,13 +202,9 @@ def monthly(folder, receipt):
 
 
 def events(canonical, now=None):
-    pointer = canonical/"forward-v1/active.json"
-    root = canonical
-    if pointer.is_file():
-        revision = load(pointer)["id"]
-        if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]{0,63}",revision):
-            raise ValueError("Invalid active correction")
-        root = canonical/"forward-v1/corrections"/revision/"state"
+    sys.path.insert(0, "/opt/quant-cb/project")
+    from forward_cb.state import active_state
+    root = active_state(canonical)
     books = root/"forward-v1"
     receipt = canonical/"forward-v1/registration.json"
     book_dates = sorted((books/"days").glob("*/meta.json"))
@@ -241,7 +242,7 @@ def events(canonical, now=None):
             if first:
                 yield "prestart-signal/"+day, lambda d=day,f=first:waiting_message(d,f)
         elif (VALUATION_WAIT/(day+".pending")).is_file():
-            yield "valuation-wait/"+day, lambda d=day:[
+            yield "awaiting-signal/"+day, lambda d=day:[
                 f"【可转债估值待发布】{d}",
                 "成交行情已保存，Tushare 日终估值待发布。服务器每 15 分钟检查，补齐并封存后推送日报。",
             ]
@@ -326,6 +327,7 @@ def process(root, db, push, *, bootstrap=None, pause=0.8, now=None):
     if bootstrap and db.execute("SELECT 1 FROM sent LIMIT 1").fetchone():
         raise ValueError("Already bootstrapped")
     seen = {r[0] for r in db.execute("SELECT key FROM sent")}
+    seen.update(k.replace("valuation-wait/", "awaiting-signal/") for k in tuple(seen) if k.startswith("valuation-wait/"))
     successes = 0
     failed = set()
     for key,make in events(root, now):

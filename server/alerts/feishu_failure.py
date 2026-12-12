@@ -1,5 +1,8 @@
 """Ordered failure and recovery deliveries, with durable retry and incident deduplication."""
 
+import hashlib
+import json
+import re
 import sqlite3
 import sys
 import time
@@ -17,9 +20,48 @@ JOBS = {
     "public-compare": "双源对账",
     "valuation-ready": "估值查询",
     "result-notify": "报告推送",
+    "observations": "运行核验",
+    "provider-health": "权限检查",
     "test": "告警联调",
 }
 DB = Path("/var/lib/quant-cb-incidents/queue.sqlite")
+
+
+def detail_status(job, result, status, base=Path("/var/lib")):
+    if result == "success":
+        return status
+    if job == "public-compare":
+        path = base / "quant-cb-public-quotes/latest-faults.json"
+        if path.exists():
+            try:
+                keys = json.loads(path.read_text(encoding="utf8"))
+                if (
+                    keys
+                    and isinstance(keys, list)
+                    and all(
+                        re.fullmatch(r"\d{4}-\d{2}-\d{2}/[A-Za-z_]+/[0-9a-f]{10}", k)
+                        for k in keys
+                    )
+                ):
+                    return status + "/" + ",".join(sorted(keys))[:700]
+            except (ValueError, TypeError, OSError):
+                pass
+    if job in {"daily", "weekly", "monthly", "registration"}:
+        path = base / "quant-cb/forward-v1/operations.sqlite"
+        try:
+            with sqlite3.connect(path.as_uri() + "?mode=ro", uri=True) as conn:
+                row = conn.execute(
+                    "SELECT requested_at,status,detail FROM attempts WHERE kind=? ORDER BY rowid DESC LIMIT 1",
+                    (job,),
+                ).fetchone()
+                if row and row[1] == "failed":
+                    detail = row[2] or ""
+                    dates = re.findall(r"\d{4}-\d{2}-\d{2}", detail)
+                    day = dates[0] if dates else row[0][:10]
+                    return f"{status}/{day}/{hashlib.sha256(detail.encode()).hexdigest()[:10]}"
+        except (sqlite3.Error, OSError, ValueError):
+            pass
+    return status
 
 
 def enqueue(db, job, result, status, at):
@@ -100,7 +142,14 @@ if __name__ == "__main__":
     with sqlite3.connect(DB, timeout=30) as db:
         initialize(db)
         if sys.argv[1] == "enqueue":
-            sys.exit(0 if enqueue(db, *sys.argv[2:], time.time()) else 3)
+            job, result, status = sys.argv[2:]
+            sys.exit(
+                0
+                if enqueue(
+                    db, job, result, detail_status(job, result, status), time.time()
+                )
+                else 3
+            )
         if sys.argv[1] != "dispatch":
             raise SystemExit("unknown operation")
         sys.path.insert(0, str(Path(__file__).resolve().parent))

@@ -1,0 +1,37 @@
+name: Quant CB regression
+on:
+  push:
+    branches: [main]
+    paths-ignore: ['runs/forward-v1/**']
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  regression:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      OPENBLAS_NUM_THREADS: '1'
+      OMP_NUM_THREADS: '1'
+      PYTEST_DISABLE_PLUGIN_AUTOLOAD: '1'
+      PYTHONUTF8: '1'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+          cache-dependency-path: pyproject.toml
+      - name: Protect signed definitions and one-shot results
+        run: |
+          git diff --exit-code --quiet fda47a8f1fcfa96d989e97e3d44cb734404331cb HEAD -- config src scripts/forward_rules.py forward_cb/models.py artifacts/forward/c3 runs/v2-ic runs/holdout-v1 docs/forward/design.md docs/preregistration.md docs/prereg-v2-ic.md
+          git diff --exit-code --quiet e0a748ceefe6e580d3270a761c552b25c8ca839f HEAD -- docs/forward/prereg-forward-v1.md
+          bash -n server/install.sh
+          sh -n server/alerts/dispatch-feishu
+      - name: Install test dependencies
+        run: python -m pip install -e ".[dev,forward,public-data]"
+      - name: Test without data credentials or publisher access
+        run: python -m pytest -q --disable-warnings -p no:cacheprovider

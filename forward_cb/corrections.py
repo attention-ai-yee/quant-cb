@@ -1,6 +1,7 @@
 """Version a registered data/execution correction without editing original ledgers."""
 
 import argparse
+import hashlib
 import json
 import os
 import re
@@ -40,6 +41,49 @@ def copy_entries(source, dest, keep=lambda name: True):
             shutil.copytree(item, dest / item.name)
         else:
             shutil.copy2(item, dest / item.name)
+
+
+def tree_digest(root, *, skip=()):
+    """Bind every staged input and output except publication receipts and derived caches."""
+    if root is None:
+        return None
+    if not root.is_dir() or root.is_symlink():
+        raise ValueError("无效的更正目录")
+    digest = hashlib.sha256()
+    for f in sorted(root.rglob("*")):
+        rel = f.relative_to(root)
+        if f.is_symlink():
+            raise ValueError("更正目录不可包含符号链接")
+        if not f.is_file() or any(rel.parts[: len(s)] == s for s in skip):
+            continue
+        digest.update(json.dumps([rel.as_posix(), feed.file_hash(f)]).encode())
+    return digest.hexdigest()
+
+
+def output_digest(root):
+    return tree_digest(
+        root,
+        skip=(
+            ("revision.json",),
+            ("state", "replay-cache"),
+            ("state", "forward-v1", "published"),
+        ),
+    )
+
+
+def source_digest(source):
+    return {
+        name: tree_digest(source / name)
+        for name in (
+            "forward-inputs",
+            "market",
+            "forward-v1/days",
+            "forward-v1/months",
+            "forward-v1/correction-notes",
+            "forward-pit",
+        )
+        if (source / name).is_dir()
+    }
 
 
 def apply_patch_inputs(work, patches, start, first, last):
@@ -151,9 +195,11 @@ def version(
         "start": str(start),
         "through": str(last),
         "registration": record["revision"],
+        "patch_sha256": tree_digest(patches),
+        "source_sha256": source_digest(source),
+        "parent_code": previous["code"],
+        "require_identical_ledgers": bool(require_identical_ledgers),
     }
-    if require_identical_ledgers:
-        base_meta["require_identical_ledgers"] = True
     root.parent.mkdir(exist_ok=True, parents=True)
     if not root.exists():
         with TemporaryDirectory(dir=root.parent) as tmp:
@@ -188,7 +234,10 @@ def version(
             inputs = apply_patch_inputs(work, patches, start, first, last)
             for d in dates:
                 if d >= start:
-                    compute(work, first, d, sessions, record, now.date())
+                    options = {}
+                    if compute is process_day and require_identical_ledgers:
+                        options["layout"] = source_books / "days" / str(d)
+                    compute(work, first, d, sessions, record, now.date(), **options)
                     if require_identical_ledgers:
                         old_day = source_books / "days" / str(d)
                         new_day = books / "days" / str(d)
@@ -230,14 +279,23 @@ def version(
                 )
                 report_corrections(work, old.name, new)
                 amended.append(old.name)
+            if tree_digest(patches) != base_meta["patch_sha256"]:
+                raise ValueError("更正输入在处理期间发生变化")
             write(
                 job / "revision.json",
-                {**base_meta, "input_manifests": inputs, "months": amended},
+                {
+                    **base_meta,
+                    "input_manifests": inputs,
+                    "months": amended,
+                    "output_sha256": output_digest(job),
+                },
             )
             job.rename(root)
     manifest = json_read(root / "revision.json")
-    if any(manifest[k] != v for k, v in base_meta.items()):
+    if any(k not in manifest or manifest[k] != v for k, v in base_meta.items()):
         raise ValueError("该更正编号已有不同的登记，禁止覆盖")
+    if manifest["output_sha256"] != output_digest(root):
+        raise ValueError("已暂存的更正输出发生变化，禁止启用")
     books = root / "state/forward-v1"
     for key in manifest["months"]:
         mark = books / "published" / (key + ".json")
@@ -249,6 +307,12 @@ def version(
                 state, books / "months" / key, Path(key) / "corrections" / revision
             )
             write(mark, {"commit": commit, "correction": revision})
+    if (
+        manifest["output_sha256"] != output_digest(root)
+        or base_meta["source_sha256"] != source_digest(source)
+        or base_meta["patch_sha256"] != tree_digest(patches)
+    ):
+        raise ValueError("启用前更正资料发生变化")
     write(active, {"id": revision, "code": code, "activated": now.isoformat()})
     return manifest
 
@@ -259,7 +323,7 @@ def main():
     import forward_monitor as monitor
 
     from quant_cb.config import load
-    from quant_cb.provider import Client
+    from forward_cb.continuity import Provider
 
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--id", required=True)
@@ -281,7 +345,7 @@ def main():
         if not record:
             raise ValueError("更正须有已签署的前向登记")
         dates = monitor.session_calendar(
-            Client(), load().backtest.holdout_end, now.date() + 14 * DAY
+            Provider(state), load().backtest.holdout_end, now.date() + 14 * DAY
         )
         result = version(
             state,
