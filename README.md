@@ -8,6 +8,8 @@
 
 [服务器运行与恢复](server/README.md) · [v1 留出期报告](runs/holdout-v1/report.md) · [第二阶段预注册](docs/forward/prereg-forward-v1.md) · [查看前向月报和任务日志](docs/使用指南.md#第二阶段前向模拟)
 
+[模拟账户归因示例](docs/research/2026-12-forward-attribution.md) · [归因口径和下一轮独立研究](docs/research/forward-study.md) · [执行与数据核验记录](docs/forward/integrity-2026-12.md)
+
 ## 在 Windows 上运行
 
 在仓库根目录使用 Python 3.11 或更高版本。首次安装后，离线演示和测试都可以断网运行。

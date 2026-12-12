@@ -30,6 +30,10 @@ journalctl -u quant-cb-public-compare.service -n 20 --no-pager
 
 `status.json` 保留订单核销分类、F4 余额未知清单、C3 特征缺失、终止核实项、数据源替代记录和投递状态。双源对账凭证按输入哈希落在 `reconciled-v1/日期/批次/指纹/result.json`。异常按日期和原因摘要区分，旧采集状态不改写。仅有日期的公告仍按签署规则延迟生效。更正前后对照与性能测量见[本次核验记录](../docs/forward/integrity-2026-12.md)。
 
+## 账户归因与研究隔离
+
+运行核验通过后，同一观察服务在 `/var/lib/quant-cb-observations/attribution/活动版本/月份/截止日/` 写入独立报告、明细和凭证。正式月报推送只追加经核对的差额。观察服务不写模拟日账或正式发布目录。研究入口没有定时任务，不随账本自动训练。详见[查看归因与研究边界](../docs/research/forward-study.md)。
+
 ## 主源中断
 
 1. 每天 08:20 和 16:45 探测 11 个必需接口。估计到期日来自 `/etc/quant-cb/expiry.env`。主凭据和可选的独立备用凭据分别使用 `/etc/quant-cb/provider.env` 的 `TUSHARE_TOKEN` 与 `TUSHARE_BACKUP_TOKEN`，均只发往 Tushare。勿将秘钥写入仓库或命令行。配置后运行 `systemctl start quant-cb-provider-health.service`，检查 `/var/lib/quant-cb-provider-health/checks/` 最新一份中两组逐接口结果。

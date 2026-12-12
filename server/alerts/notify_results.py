@@ -1,8 +1,10 @@
 """Notify Feishu when quant-cb seals new reports or paper-account results."""
 import argparse
 import csv
+import hashlib
 import http.client
 import json
+import math
 import os
 import re
 import sqlite3
@@ -20,6 +22,7 @@ import monday_fills
 
 CANON = Path("/var/lib/quant-cb")
 VALUATION_WAIT = Path("/var/lib/quant-cb-valuation-wait")
+ATTRIBUTION = Path("/var/lib/quant-cb-observations/attribution")
 OUTBOX = Path("/var/lib/quant-cb-result-notifications")
 REPO = "https://github.com/attention-ai-yee/quant-cb"
 TZ = ZoneInfo("Asia/Shanghai")
@@ -186,7 +189,38 @@ def account_summary(folder, calendar_path):
     return header
 
 
-def monthly(folder, receipt):
+def observation_lines(folder, revision):
+    if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]{0,63}", revision):
+        raise ValueError("Invalid active revision")
+    through = load(folder/"meta.json")["through"]
+    if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", through) or through[:7]!=folder.name:
+        raise ValueError("Month and observation dates differ")
+    report = ATTRIBUTION/revision/folder.name/through
+    if not (report/"manifest.json").is_file():
+        return ["当月的独立归因尚无封存凭证。"]
+    manifest = load(report/"manifest.json")
+    comparisons = report/"comparisons.csv"
+    if (manifest["revision"]!=revision or not manifest["month_end"] or manifest["through"]!=through
+            or hashlib.sha256(comparisons.read_bytes()).hexdigest()!=manifest["files"][comparisons.name]):
+        raise ValueError("Attribution receipt mismatch")
+    official = {r["account"]: float(r["month_return"]) for r in records(folder/"metrics.csv")}
+    rows = records(comparisons)
+    expected = {(f"{kind}-{cap}k",f"C1-{cap}k") for cap in (20,40) for kind in ("C3","C1-W")}
+    if len(rows)!=len(expected) or {(r["candidate"],r["baseline"]) for r in rows}!=expected:
+        raise ValueError("Incomplete monthly comparisons")
+    lines=["当月归因观察，不参与判据"]
+    for r in rows:
+        delta = float(r["difference"])
+        cost = float(r["commission_difference"])+float(r["slip_difference"])
+        observed = official[r["candidate"]]-official[r["baseline"]]
+        if not math.isfinite(cost) or not math.isfinite(delta) or not math.isclose(delta,observed,abs_tol=1e-9):
+            raise ValueError("Attribution differs from official monthly returns")
+        lines.append(f"{r['candidate']} 比 {r['baseline']} 收益相差 {100*delta:+.3f} 点，"
+                     f"佣金和滑点合计相差 {cost:+.2f} 元。")
+    return lines
+
+
+def monthly(folder, receipt, revision=None):
     mark = load(receipt)
     month = folder.name
     suffix = "/corrections/"+mark["correction"] if mark.get("correction") else ""
@@ -198,6 +232,11 @@ def monthly(folder, receipt):
     for d in load(folder/"decisions.json"):
         header.append(f"{d['months']} 个月评估结果：" + ("、".join(d["selected"]) or "无候选通过"))
     header.append(f"{REPO}/blob/{mark['commit']}/runs/forward-v1/{month}{suffix}/report.md")
+    if revision:
+        try:
+            header.extend(observation_lines(folder,revision))
+        except (ValueError,KeyError,TypeError,OSError):
+            header.append("独立归因凭证需核实，正式月报与判据照常发送。")
     return header
 
 
@@ -274,7 +313,7 @@ def events(canonical, now=None):
         def published(p=folder,r=receipt):
             if not (p/"report.md").is_file() or not (p/"meta.json").is_file():
                 raise ValueError("Publication is missing a sealed report")
-            return monthly(p,r)
+            return monthly(p,r,root.parent.name if root!=canonical else "original")
         yield key, published
 
 
