@@ -1,0 +1,22 @@
+[Unit]
+Description=Publish a checked read-only forward snapshot
+After=quant-cb-observations.service
+ConditionPathExists=/etc/quant-cb/board.env
+
+[Service]
+Type=oneshot
+User=quant-cb
+Group=quant-cb
+WorkingDirectory=/opt/quant-cb/project
+Environment=PYTHONPATH=/opt/quant-cb/project/src:/opt/quant-cb/project/scripts
+Environment=OPENBLAS_NUM_THREADS=1
+Environment=OMP_NUM_THREADS=1
+ExecStart=/opt/quant-cb/venv/bin/python -B -m server.board.export
+ExecStopPost=-+/opt/quant-cb/alerts/dispatch-feishu board
+TimeoutStartSec=10min
+ProtectSystem=strict
+ReadWritePaths=/var/lib/quant-cb-board
+ProtectHome=yes
+NoNewPrivileges=yes
+PrivateTmp=yes
+UMask=0027

@@ -22,6 +22,7 @@ from quant_cb.strategy import instrument_mask
 from quant_cb.v1_rules import ratio_from_clause
 
 from .continuity import Provider
+from .equity_reserve import stocks_for_feed
 from .notices import observe
 from .terminal import verified_events
 
@@ -455,11 +456,11 @@ def sync_day(state, day, *, client=None):
     contracts = basics.loc[:, TERMS.split(",")].copy()
     scoped = active[instrument_mask(active, load().universe)]
     verify_contract_dates(scoped, em, stamp, provider)
-    stocks = provider("daily", {"trade_date": stamp}, "ts_code,trade_date,close,vol")
+    suspended = provider("suspend_d", {"trade_date": stamp})
+    stocks = stocks_for_feed(client, day, issuers, suspended)
     adjustment = provider(
         "adj_factor", {"trade_date": stamp}, "ts_code,trade_date,adj_factor"
     )
-    suspended = provider("suspend_d", {"trade_date": stamp})
     prior = (
         state
         / "forward-v1/days"

@@ -10,6 +10,8 @@
 
 [模拟账户归因示例](docs/research/2026-12-forward-attribution.md) · [归因口径和下一轮独立研究](docs/research/forward-study.md) · [执行与数据核验记录](docs/forward/integrity-2026-12.md)
 
+[查看私人看板、每日成交明细与备用行情口径](docs/forward/board-and-reserve.md)
+
 ## 在 Windows 上运行
 
 在仓库根目录使用 Python 3.11 或更高版本。首次安装后，离线演示和测试都可以断网运行。

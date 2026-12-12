@@ -10,15 +10,15 @@ import re
 import sqlite3
 import sys
 import time
-from collections import Counter
 from contextlib import closing
 from datetime import date, datetime, time as clock_time
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
 
-sys.path.insert(0, str(Path(__file__).resolve().parent))
-import monday_fills
+# The systemd entry point runs an installed script with Python's isolated mode.
+if __name__ == "__main__":
+    sys.path[:0] = ["/opt/quant-cb/project", "/opt/quant-cb/project/src", "/opt/quant-cb/project/scripts"]
 
 CANON = Path("/var/lib/quant-cb")
 VALUATION_WAIT = Path("/var/lib/quant-cb-valuation-wait")
@@ -81,8 +81,6 @@ def waiting_for_first(calendar, day, effective):
     if day not in sessions or effective.date() not in flags or len(sessions) < 2:
         return None
     # Use the signed runner's exchange-week boundary, including holiday-shortened weeks.
-    if "/opt/quant-cb/project" not in sys.path:
-        sys.path.insert(0, "/opt/quant-cb/project")
     from forward_cb.runner import first_signal
     through = sessions[-2]  # The last session has no known successor in this snapshot.
     expected_days = range(effective.date().toordinal(), through.toordinal() + 1)
@@ -158,34 +156,12 @@ def account_summary(folder, calendar_path):
         header.append("本日账本由补跑生成。")
     if meta.get("missed_open"):
         header.append("前一交易日的挂单在本日开盘时尚未封存，本次开盘未撮合。")
-    quantities = {(h["account"],h["code"]):float(h["lots"]) for h in records(folder/"holdings.csv")}
-    traded = Counter((t["account"],t["side"]) for t in records(folder/"trades.csv"))
-    pending = {}
-    for o in records(folder/"orders.csv"):
-        if not o["account"].startswith("C"):
-            continue
-        if o["unit"] != "lots":
-            raise ValueError("Unexpected candidate order unit")
-        delta = float(o["target"]) - quantities.get((o["account"],o["code"]),0)
-        if delta:
-            tag = ("待买" if delta>0 else "待卖") if o["signal"]==day else ("续挂买" if delta>0 else "续挂卖")
-            pending.setdefault((o["account"],tag),[]).append(f"{o['code']}×{abs(delta):g}手")
-    if pending:
-        header.append("模拟买卖按账户列示，续挂表示此前收盘的订单仍待成交。")
-    else:
-        header.append("各候选账户均无待执行买卖。")
-    benchmarks = []
-    for r in sorted(records(folder/"accounts.csv"),key=lambda r:r["account"]):
-        a = r["account"]
-        nav = float(r["nav"])
-        if not a.startswith("C"):
-            benchmarks.append(f"{a} {nav:,.2f}")
-            continue
-        header.append(f"{a}　资产 {nav:,.2f} 元，现金 {float(r['cash']):,.2f} 元，持仓 {int(float(r['count']))} 只，今日买/卖成交 {traded[a,'buy']}/{traded[a,'sell']} 笔。" + (" 已触发安全停止。" if r.get("stopped","").lower()=="true" else ""))
-        account_orders = [tag+" "+"、".join(sorted(pending[a,tag])) for tag in ("待买","待卖","续挂买","续挂卖") if (a,tag) in pending]
-        header.extend(account_orders or ["继续持有，无待执行订单。" if int(float(r["count"])) else "保持空仓，无待执行订单。"])
-    if benchmarks:
-        header.append("基准资产（元）："+"；".join(benchmarks))
+    from server.alerts import statement
+    data = statement.read_day(folder)
+    header.extend(statement.render(data))
+    link = os.getenv("QUANT_CB_BOARD_URL", "")
+    if re.fullmatch(r"https://[a-zA-Z0-9.-]+/quant-cb/", link):
+        header.append(f"模拟账户看板　{link}")
     return header
 
 
@@ -241,7 +217,6 @@ def monthly(folder, receipt, revision=None):
 
 
 def events(canonical, now=None):
-    sys.path.insert(0, "/opt/quant-cb/project")
     from forward_cb.state import active_state
     root = active_state(canonical)
     books = root/"forward-v1"
@@ -297,8 +272,6 @@ def events(canonical, now=None):
                 return []
             return account_summary(p.parent, root/"forward-inputs"/p.parent.name/"announced_calendar.parquet")
         yield "accounts/"+path.parent.name, accounts
-    if (books/"days/2026-12-07/meta.json").is_file():
-        yield "execution-detail/2026-12-07", lambda: monday_fills.render(root)
     for kind in ("weekly","monthly"):
         for report in sorted((root/"reports"/kind).glob("*.md")):
             yield f"market-{kind}/{report.stem}", lambda p=report,k=kind:rollup(p,k)

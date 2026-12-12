@@ -1,0 +1,18 @@
+[Unit]
+Description=Refresh read-only forward operational status
+ConditionPathExists=/etc/quant-cb/board.env
+
+[Service]
+Type=oneshot
+User=quant-cb
+Group=quant-cb
+WorkingDirectory=/opt/quant-cb/project
+ExecStart=/opt/quant-cb/venv/bin/python -B -m server.board.pulse
+ExecStopPost=-+/opt/quant-cb/alerts/dispatch-feishu board-health
+TimeoutStartSec=1min
+ProtectSystem=strict
+ReadWritePaths=/var/lib/quant-cb-board
+ProtectHome=yes
+NoNewPrivileges=yes
+PrivateTmp=yes
+UMask=0027

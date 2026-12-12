@@ -1,0 +1,25 @@
+[Unit]
+Description=Check public convertible bonds, stock closes and reference indices
+After=network-online.target quant-cb-public-quotes.service
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=quant-cb
+Group=quant-cb
+WorkingDirectory=/opt/quant-cb/project
+Environment=PYTHONPATH=/opt/quant-cb/project/src
+Environment=OPENBLAS_NUM_THREADS=1
+Environment=OMP_NUM_THREADS=1
+StateDirectory=quant-cb-reserve
+StateDirectoryMode=0750
+ExecStart=/opt/quant-cb/venv/bin/python -B -m server.reserve.collect
+ExecStopPost=-+/opt/quant-cb/alerts/dispatch-feishu reserve
+ExecStopPost=-+/usr/bin/systemctl --no-block start quant-cb-board-health.service
+TimeoutStartSec=10min
+Nice=10
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+UMask=0027

@@ -15,6 +15,7 @@ Environment=OMP_NUM_THREADS=1
 Environment=PYTHONDONTWRITEBYTECODE=1
 ExecStart=/opt/quant-cb/venv/bin/python -m server.status --output /var/lib/quant-cb-observations
 ExecStart=/opt/quant-cb/venv/bin/python -m research_forward.attribution --output /var/lib/quant-cb-observations/attribution
+ExecStartPost=-+/usr/bin/systemctl --no-block start quant-cb-board.service
 ExecStopPost=-+/opt/quant-cb/alerts/dispatch-feishu observations
 TimeoutStartSec=30min
 ProtectSystem=strict

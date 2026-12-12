@@ -29,6 +29,7 @@ jobs:
         run: |
           git diff --exit-code --quiet fda47a8f1fcfa96d989e97e3d44cb734404331cb HEAD -- config src scripts/forward_rules.py forward_cb/models.py artifacts/forward/c3 runs/v2-ic runs/holdout-v1 docs/forward/design.md docs/preregistration.md docs/prereg-v2-ic.md
           git diff --exit-code --quiet e0a748ceefe6e580d3270a761c552b25c8ca839f HEAD -- docs/forward/prereg-forward-v1.md
+          node --check server/board/site/board.js
           bash -n server/install.sh
           sh -n server/alerts/dispatch-feishu
       - name: Install test dependencies

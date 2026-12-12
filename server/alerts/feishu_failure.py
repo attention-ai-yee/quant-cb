@@ -21,6 +21,9 @@ JOBS = {
     "valuation-ready": "估值查询",
     "result-notify": "报告推送",
     "observations": "运行核验",
+    "board": "模拟看板",
+    "reserve": "备用正股及指数",
+    "board-health": "看板运行状态",
     "provider-health": "权限检查",
     "test": "告警联调",
 }

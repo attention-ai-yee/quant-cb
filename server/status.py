@@ -105,6 +105,12 @@ def audit_history(state):
         audits.append(
             dict(
                 day=day.name,
+                ledger_sha256=file_hash(day / "meta.json"),
+                pit_sha256=file_hash(state / "forward-pit" / (day.name + ".parquet")),
+                outcomes={
+                    r["account"]: json.loads(r["order_outcomes"])
+                    for r in records if r["account"].startswith("C")
+                },
                 checks=sum(all(r[k] for k in CHECKS) for r in records),
                 accounts=len(records),
                 b1=sum(r["ledger"] for r in records if r["account"].startswith("B1-")),
@@ -175,8 +181,15 @@ def snapshot(base, now):
         hours=30
     ):
         errors.append("权限探测记录缺失或超过 30 小时")
-    if provider.get("uncovered"):
-        errors.append("必要接口不可用 " + ",".join(provider["uncovered"]))
+    unavailable = set(provider.get("uncovered", []))
+    if "daily" in unavailable and any(
+        item.get("source") == "equity-reserve" and item.get("day") == tip
+        for item in history[-1]["fallback"]
+    ):
+        unavailable.remove("daily")
+        warnings.append(tip + " 正股日线采用已核实的独立三源归档，主源仍不可用")
+    if unavailable:
+        errors.append("必要接口不可用 " + ",".join(sorted(unavailable)))
     if not provider.get("alternate"):
         warnings.append("没有已验证的备用 Tushare 凭据")
     for row in history:
@@ -187,7 +200,7 @@ def snapshot(base, now):
             warnings.append(
                 row["day"] + " 摘牌待核实 " + ",".join(row["unresolved_delist"])
             )
-        if row["fallback"]:
+        if any(item.get("source") != "unavailable" for item in row["fallback"]):
             warnings.append(row["day"] + " 已使用备用数据")
         if row["balance_audit"].get("quarantined_revisions"):
             warnings.append(row["day"] + " 出现同一披露的余额修订，已隔离待审")

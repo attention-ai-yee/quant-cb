@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="theme-color" content="#f3f5f9">
+  <meta name="robots" content="noindex,nofollow,noarchive">
+  <title>转债观察 · 前向模拟</title>
+  <link rel="icon" href="mark.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="board.css">
+  <script defer src="board.js"></script>
+</head>
+<body>
+  <header class="top">
+    <div class="wrap header">
+      <a class="brand" href="#overview"><img src="mark.svg" alt="" width="32" height="32">转债观察<small>模拟</small></a>
+      <nav id="nav" aria-label="看板页面"></nav>
+      <div class="tools">
+        <button id="status" data-page="health" title="查看服务状态"><i class="led"></i>正在同步</button>
+        <span class="divider"></span>
+        <button class="icon" id="refresh" title="刷新数据" aria-label="刷新数据"></button>
+      </div>
+    </div>
+  </header>
+  <main class="wrap">
+    <div id="warning" role="status" hidden></div>
+    <div id="toolbar"></div>
+    <div id="view" aria-busy="true"><div class="empty">正在读取已封存账本…</div></div>
+    <footer id="footer"></footer>
+  </main>
+  <div id="notice" role="status" hidden></div>
+  <noscript>请开启 JavaScript 后查看模拟账本。</noscript>
+</body>
+</html>

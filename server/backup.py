@@ -24,6 +24,7 @@ ROOTS = (
     "quant-cb-notice-backup",
     "quant-cb-valuation-wait",
     "quant-cb-observations",
+    "quant-cb-reserve",
 )
 HISTORY = Path("data/window_audit/quant_cb.duckdb")
 SKIP = {"numba-cache", "publisher.git", "replay-cache", ".git", "__pycache__"}
