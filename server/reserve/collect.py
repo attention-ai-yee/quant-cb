@@ -2,6 +2,7 @@
 
 import argparse
 import gzip
+import hashlib
 import json
 import math
 import re
@@ -30,6 +31,7 @@ from server.public_backup.collect import (
     same_session,
 )
 from server.public_backup.compare import complete, digest, read
+from server.reserve.review import inactive_evidence
 
 CSI = "https://www.csindex.com.cn/csindex-home/perf/index-perf"
 EM = "https://push2.eastmoney.com/api/qt/ulist.np/get"
@@ -374,6 +376,142 @@ def compare(state, day, stocks, indices, bonds, halt, required):
     }
 
 
+def review_capture(base, state, archived, *, require_sealed):
+    """Resolve monitoring only. Never rewrite the source report or eligibility pointer."""
+    path = archived.parent
+    day = path.parent.name
+    date.fromisoformat(day)
+    doc = read(archived)
+    summary = doc["summary"]
+    if (
+        summary["date"] != day
+        or doc["schema"] != 1
+        or not summary["bonds_ready"]
+        or not summary["indices_ready"]
+        or doc["issuer_conflicts"]
+        or not doc["missing"]
+        or set(doc["missing"].values()) != {"wrong_timestamp"}
+    ):
+        raise ValueError("不属于摘牌时间戳复核范围")
+    if not re.fullmatch(r"\d{6}-\d{6}", doc["capture"]):
+        raise ValueError("公开行情编号错误")
+    capture = base / "quant-cb-public-quotes" / day / doc["capture"]
+    if digest(capture / "manifest.json") != doc["public_manifest_sha256"]:
+        raise ValueError("原转债采集摘要错误")
+    for name, value in doc["files"].items():
+        if (
+            Path(name).name != name
+            or (path / name).is_symlink()
+            or digest(path / name) != value
+        ):
+            raise ValueError("备用归档摘要错误")
+    active, public_bonds = public_source(capture, day)
+    evidence = inactive_evidence(
+        state,
+        day,
+        capture,
+        doc["reference_catalog"],
+        active,
+        doc["missing"],
+        path,
+        doc["raw"],
+    )
+    if set(evidence) != set(doc["missing"]):
+        raise ValueError("未能逐一核实正股时间戳缺口")
+
+    def frame(key):
+        name = key + ".parquet"
+        if name not in doc["files"]:
+            raise ValueError("备用归档缺少行情摘要")
+        return pd.read_parquet(path / name)
+
+    stocks, indices, bonds = frame("equities"), frame("indices"), frame("bonds")
+    if not bonds.reset_index(drop=True).equals(
+        public_bonds.sort_values("ts_code").reset_index(drop=True)
+    ):
+        raise ValueError("转债归档与公开批次不符")
+    union = set(stocks.ts_code) | set(doc["zero_volume"]) | set(evidence)
+    if (
+        sorted(union) != doc["universe"]
+        or len(union) != summary["required"]
+        or len(stocks) + len(doc["zero_volume"]) + len(evidence) != len(union)
+        or not set(active.values()) <= union
+        or len(stocks) != summary["equities"]
+        or len(bonds) != summary["bonds"]
+        or len(indices) != summary["indices"]
+    ):
+        raise ValueError("复核覆盖的证券集合不符")
+    matched = compare(state, day, stocks, indices, bonds, doc["zero_volume"], union)
+    if matched is None:
+        if require_sealed:
+            raise ValueError("正式日批次尚未封存")
+    elif matched["divergences"] or matched["verified"] != len(stocks) + len(
+        indices
+    ) + len(bonds):
+        raise ValueError("备用归档和正式批次存在差异")
+    result = {
+        "review": "inactive-issuer-v1",
+        "date": day,
+        "original": digest(archived),
+        "excluded": evidence,
+        "primary_comparison": matched,
+    }
+    key = hashlib.sha256(json.dumps(result, sort_keys=True).encode()).hexdigest()
+    output = path.parent / "reviews" / path.name / (key + ".json")
+    if not output.exists():
+        publish(output, result)
+    elif read(output) != result:
+        raise ValueError("复核凭证已被修改")
+    return {
+        **summary,
+        "ready": True,
+        "equities_ready": False,
+        "retrospective": require_sealed or summary["retrospective"],
+        "directory": path.name,
+        "manifest_sha256": result["original"],
+        "review_sha256": digest(output),
+        "excluded": len(evidence),
+        "verified": matched["verified"] if matched else None,
+        "divergences": matched["divergences"] if matched else None,
+    }
+
+
+def review_day(base, day):
+    state = active_state(base / "quant-cb")
+    root = base / "quant-cb-reserve"
+    folder = root / day
+    newest = read(root / "latest.json")
+    pointer = read(folder / "closing.json")
+    paths = sorted(folder.glob("*/manifest.json"))
+    if (
+        not paths
+        or pointer["directory"] != paths[-1].parent.name
+        or pointer["manifest_sha256"] != digest(paths[-1])
+    ):
+        raise ValueError("最新备用批次摘要不符")
+    reports = []
+    for manifest in paths:
+        doc = read(manifest)
+        if doc["summary"]["retrospective"] or doc["summary"]["ready"]:
+            continue
+        report = review_capture(base, state, manifest, require_sealed=True)
+        reports.append(report)
+        print(
+            day,
+            report["directory"],
+            "verified",
+            report["verified"],
+            "excluded",
+            report["excluded"],
+        )
+    if not reports or reports[-1]["directory"] != pointer["directory"]:
+        raise ValueError("没有可补审的最后一批收盘归档")
+    result = reports[-1]
+    if newest["date"] == day and newest["directory"] == result["directory"]:
+        publish(root / "latest.json", result)
+    return result
+
+
 def collect(base, day, *, clock=None):
     now = clock or datetime.now(TZ)
     if date.fromisoformat(day) > now.date():
@@ -479,11 +617,25 @@ def collect(base, day, *, clock=None):
     if not summary["retrospective"]:
         # Latest observation for this day is authoritative even if it invalidates a previous pass.
         publish(parent / "closing.json", pointer)
+    if (
+        not summary["ready"]
+        and not conflicts
+        and gaps
+        and set(gaps.values()) == {"wrong_timestamp"}
+        and summary["indices_ready"]
+        and summary["bonds_ready"]
+    ):
+        try:
+            pointer = review_capture(
+                base, state, parent / key / "manifest.json", require_sealed=False
+            )
+        except (ValueError, KeyError, OSError, TypeError) as exc:
+            print(f"{day} delisting still unconfirmed: {type(exc).__name__}")
     current = folder / "latest.json"
     if not current.exists() or read(current)["date"] <= day:
         publish(current, pointer)
-    print(json.dumps(summary, ensure_ascii=False))
-    if gaps or raw.faults or conflicts:
+    print(json.dumps(pointer, ensure_ascii=False))
+    if (gaps and not pointer["ready"]) or raw.faults or conflicts:
         print(
             "Gaps",
             list(gaps.items())[:6],
@@ -500,11 +652,11 @@ def collect(base, day, *, clock=None):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--base", type=Path, default=Path("/var/lib"))
-    parser.add_argument("--day", type=date.fromisoformat)
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--day", type=date.fromisoformat)
+    mode.add_argument("--review-day", type=date.fromisoformat)
     args = parser.parse_args()
     now = datetime.now(TZ)
-    if args.day is None and now.hour < 15:
-        return 0
     day = str(args.day or now.date())
     import fcntl
 
@@ -512,7 +664,16 @@ def main():
     folder.mkdir(parents=True, exist_ok=True)
     with (folder / ".lock").open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
-        result = collect(args.base, day, clock=now)
+        if args.review_day:
+            result = review_day(args.base, str(args.review_day))
+        elif args.day is None and now.hour < 15:
+            # A retry after midnight must verify the failed batch, never fetch the next day's quotes.
+            latest = folder / "latest.json"
+            if not latest.is_file() or read(latest)["ready"]:
+                return 0
+            result = review_day(args.base, read(latest)["date"])
+        else:
+            result = collect(args.base, day, clock=now)
     return int(result is not None and not result["ready"])
 
 

@@ -4,6 +4,17 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 mode=${1:-install}
 [[ $mode == install || $mode == --check ]]
+# systemd mounts these two sources read-only. Never grant the service user
+# traversal of the parent containing provider and notification credentials.
+for input in terminal reviewed-feed; do
+    directory=/etc/quant-cb/$input
+    [[ ! -L "$directory" ]] || { echo "Unexpected symlink: $directory" >&2; exit 1; }
+    if [[ $mode == install && ! -e $directory ]]; then
+        install -d -o root -g quant-cb -m 0750 "$directory"
+    fi
+    [[ -d "$directory" && $(stat -c '%U:%G:%a' "$directory") == 'root:quant-cb:750' ]] ||
+        { echo "Expected root:quant-cb 0750: $directory" >&2; exit 1; }
+done
 publish_file() {
     local src=$1 dst=$2 perm=$3
     if [[ $mode == install ]]; then
@@ -59,6 +70,21 @@ else
     for unit in "${units[@]}"; do
         systemctl is-enabled --quiet "$unit" && systemctl is-active --quiet "$unit" ||
             { echo "Inactive or disabled: $unit" >&2; exit 1; }
+    done
+    for unit in quant-cb@daily.service quant-cb-valuation-ready.service; do
+        mounts=$(systemctl show "$unit" -p BindReadOnlyPaths --value)
+        paths=$(systemctl show "$unit" -p Environment --value)
+        for input in terminal reviewed-feed; do
+            if [[ $input == terminal ]]; then
+                [[ $unit == quant-cb@daily.service ]] || continue
+                var=QUANT_CB_TERMINALS
+            else
+                var=QUANT_CB_REVIEWED_FEED
+            fi
+            dest=/run/quant-cb-inputs/$input
+            [[ "$mounts" == *"/etc/quant-cb/$input:$dest"* && " $paths " == *" $var=$dest "* ]] ||
+                { echo "Missing read-only input mapping for $unit: $input" >&2; exit 1; }
+        done
     done
 fi
 echo "Verified quant-cb runtime files and ${#units[@]} scheduled units/socket."

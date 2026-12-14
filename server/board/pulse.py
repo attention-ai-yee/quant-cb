@@ -143,6 +143,7 @@ def snapshot(base):
         "verified",
         "suspended",
         "required",
+        "excluded",
     ):
         if k in backup:
             alt[k] = backup[k]

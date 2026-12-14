@@ -38,6 +38,18 @@ journalctl -u quant-cb-public-compare.service -n 20 --no-pager
 
 运行核验通过后，同一观察服务在 `/var/lib/quant-cb-observations/attribution/活动版本/月份/截止日/` 写入独立报告、明细和凭证。正式月报推送只追加经核对的差额。观察服务不写模拟日账或正式发布目录。研究入口没有定时任务，不随账本自动训练。详见[查看归因与研究边界](../docs/research/forward-study.md)。
 
+## 收盘权限与摘牌复核
+
+保留 `/etc/quant-cb` 为 root 专用。安装脚本在下面创建 `terminal` 与 `reviewed-feed` 两个资料目录，属主 root、属组 quant-cb，权限 0750。资料子目录沿用 0750，资料文件用 0640，凭据仍为 0600。日任务在自己的 systemd 挂载命名空间通过 `/run/quant-cb-inputs/` 只读访问两类资料。估值探测只挂载 reviewed-feed。没有资料的日期允许没有文件，无法读取已有资料必须报错，不要放宽密钥目录权限。
+
+若备用正股在转债摘牌日只返回盘前零成交报价，先核对主源和东方财富的转债摘牌日、转债成交、发行人名录、前一交易日的持仓和挂单，以及各正股来源的原文。只允许同一发行人无其他在市转债、无任何持仓或挂单、腾讯和东方财富均为当天盘前零成交、各源均无相反成交证据的情况。复核记录存到 `/var/lib/quant-cb-reserve/交易日/reviews/`。最新监控结果可以通过，原 `closing.json`、原始清单及报价不变，仍禁止用这一批正股行情自动接续。
+
+跨日补审使用原始归档。若上一批仍失败且当前未到收盘，重新启动 `quant-cb-reserve.service` 会复核上一批。也可在项目根目录用下列命令检查已封账日期。已有凭证重复运行应一致。
+
+~~~bash
+sudo -u quant-cb env PYTHONPATH=src:scripts /opt/quant-cb/venv/bin/python -B -m server.reserve.collect --review-day 2026-12-14
+~~~
+
 ## 主源中断
 
 1. 每天 08:20 和 16:45 探测 11 个必需接口。估计到期日来自 `/etc/quant-cb/expiry.env`。主凭据和可选的独立备用凭据分别使用 `/etc/quant-cb/provider.env` 的 `TUSHARE_TOKEN` 与 `TUSHARE_BACKUP_TOKEN`，均只发往 Tushare。勿将秘钥写入仓库或命令行。配置后运行 `systemctl start quant-cb-provider-health.service`，检查 `/var/lib/quant-cb-provider-health/checks/` 最新一份中两组逐接口结果。

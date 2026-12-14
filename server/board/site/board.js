@@ -295,9 +295,9 @@ function healthPage(){
       ${panel(head("Tushare 主源",chip(ok+" / "+Object.keys(h.apis).length+" 可读",ok===11?"green":"amber"))+
         `<div class="api">${probe}</div><p class="intro">权限探测 ${time(h.probe)} · 备用凭据通过 ${h.alternate} 项。</p>`+
         footnote(`预计到期日 ${esc(h.estimated||"未知")}${daysToExpiry!=null&&daysToExpiry<=7?"，需确认续期情况":""}。当前可读不代表到期后仍有权限。`))}</div>`+
-    panel(head("备用数据源",chip(backup.retrospective?"历史复核":backup.ready?"已归档":backup.date?"分项检查":"等待采集",backup.ready?"green":"amber"))+
+    panel(head("备用数据源",chip(backup.excluded?"摘牌已复核":backup.retrospective?"历史复核":backup.ready?"已归档":backup.date?"分项检查":"等待采集",backup.ready?"green":"amber"))+
       `<div class="strip">${keyval("最近交易日",esc(backup.date||"—"))}${keyval("转债行情",backup.bonds??"—")}${keyval("正股行情",backup.equities??"—")}${keyval("指数行情",backup.indices??"—")}</div>`+
-      footnote(`与主源核对 ${backup.verified??"—"} 条，差异 ${backup.divergences??"—"} 条。${q.stockReserve?"本期正股日线已实际采用三源备份。":"本期未使用三源正股备份。"}历史复核与低精度指数仅供核对。`))+
+      footnote(`与主源核对 ${backup.verified??"—"} 条，差异 ${backup.divergences??"—"} 条。${backup.excluded?esc(backup.excluded)+" 只正股对应的转债已摘牌，未补造报价，该批次正股不作自动接续。":""}${q.stockReserve?"本期正股日线已实际采用三源备份。":"本期未使用三源正股备份。"}历史复核与低精度指数仅供核对。`))+
     panel(head("数据质量",chip("截至 "+data.through))+
       `<div class="strip">${keyval("合格转债",q.eligible+" 只")}${keyval("余额未知",q.f4_unknown.length+" 只")}${keyval("未决终止",q.unresolved_delist.length+" 只")}${keyval("随机对照",q.random.toLocaleString()+" 组")}</div>`+
       footnote(`余额待核 ${esc(q.f4_review.join("、")||"无")} · 累计 ${q.fills} 笔成交（含 B2） · 核验时间 ${time(q.audit)} · 快照 ${esc(data.source.slice(0,12))}`));
