@@ -272,6 +272,15 @@ def events(canonical, now=None):
                 return []
             return account_summary(p.parent, root/"forward-inputs"/p.parent.name/"announced_calendar.parquet")
         yield "accounts/"+path.parent.name, accounts
+    revision = root.parent.name if root!=canonical else "original"
+    watch = canonical.parent/"quant-cb-position-watch"/revision
+    for path in sorted(watch.glob("????-??-??.json")):
+        def render_watch(p=path):
+            from server.alerts import position_watch
+            if active_state(canonical)!=root:
+                raise ValueError("Active books changed during alert delivery")
+            return position_watch.render(p,root,revision,os.getenv("QUANT_CB_BOARD_URL",""))
+        yield "position-watch/"+path.stem,render_watch
     for kind in ("weekly","monthly"):
         for report in sorted((root/"reports"/kind).glob("*.md")):
             yield f"market-{kind}/{report.stem}", lambda p=report,k=kind:rollup(p,k)

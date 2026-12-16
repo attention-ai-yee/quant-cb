@@ -11,7 +11,10 @@ WorkingDirectory=/opt/quant-cb/project
 Environment=PYTHONPATH=/opt/quant-cb/project/src:/opt/quant-cb/project/scripts
 Environment=OPENBLAS_NUM_THREADS=1
 Environment=OMP_NUM_THREADS=1
-ExecStart=/opt/quant-cb/venv/bin/python -B -m server.board.export
+StateDirectory=quant-cb-position-watch
+StateDirectoryMode=0700
+ExecStart=/opt/quant-cb/venv/bin/python -B -m server.board.export --alerts /var/lib/quant-cb-position-watch
+ExecStartPost=-+/usr/bin/systemctl --no-block start quant-cb-result-notify.service
 ExecStopPost=-+/opt/quant-cb/alerts/dispatch-feishu board
 TimeoutStartSec=10min
 ProtectSystem=strict

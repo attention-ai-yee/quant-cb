@@ -18,7 +18,8 @@ from research_forward.books import (
     records,
     sha,
 )
-from server.alerts import statement
+from server.alerts import position_watch, statement
+from server.alerts.position_watch import inventory
 
 from .pulse import publish, snapshot
 
@@ -27,37 +28,7 @@ def number(value):
     return float(value) if pd.notna(value) and math.isfinite(float(value)) else None
 
 
-def inventory(prior, account, unit):
-    """Weighted average bought cost includes buy fees. A disposal removes its share of cost."""
-    for fill in account["fills"]:
-        code = fill["code"]
-        old, cash = prior.get(code, (0, 0.0))
-        count = fill["lots"]
-        if fill["side"] == "buy":
-            prior[code] = (old + count, cash + fill["amount"] + fill["fee"])
-        elif count > old:
-            raise ValueError(f"{code} 卖出手数超过库存")
-        elif count == old:
-            del prior[code]
-        else:
-            prior[code] = (old - count, cash * (old - count) / old)
-    for flow in account["flows"]:
-        if flow["kind"] != "票息":
-            prior.pop(flow["code"], None)
-    if {c: v[0] for c, v in prior.items()} != {
-        v["code"]: v["lots"] for v in account["positions"]
-    }:
-        raise ValueError("成本台账与收盘持仓不符")
-    for h in account["positions"]:
-        lots, cost = prior[h["code"]]
-        h.update(
-            cost=cost / (unit * lots),
-            floating=h["value"] - cost,
-            weight=h["value"] / account["nav"],
-        )
-
-
-def risk(row, cfg):
+def risk(row, cfg, watch=None):
     flags = []
     if triggers := event_reasons(row, cfg):
         flags.append(statement.explain(triggers))
@@ -70,6 +41,10 @@ def risk(row, cfg):
         and row.vol > 0
     ):
         flags.append("价格超出范围")
+    if watch:
+        if watch["lowSince"] and "价格超出范围" in flags:
+            flags.remove("价格超出范围")
+        flags.extend(position_watch.labels(watch))
     if pd.isna(row.rating):
         flags.append("评级未知")
     if pd.isna(row.remain_yi):
@@ -163,9 +138,12 @@ def comparisons(books, root):
     return rows
 
 
-def export(canonical, audit, attribution):
+def export(canonical, audit, attribution, *, alerts=None):
     books = Books(canonical)
     through = books.days[-1]
+    events = {}
+    start = alerts / "start.json" if alerts else None
+    first_alert = read(start)["since"] if start and start.is_file() else through
     if (
         audit["revision"]["id"] != books.revision
         or [d["day"] for d in audit["days"]] != books.days
@@ -197,17 +175,24 @@ def export(canonical, audit, attribution):
         if books.meta[day]["month_end"]:
             effective = day
         qty = {}
+        quotes = {
+            r.Index: r for r in panel[["vol", "close", "after_delist"]].itertuples()
+        }
         for a, r in daily.items():
             if a.startswith("C"):
-                inventory(cost[a], r, cfg.execution.lot_bonds)
+                inventory(cost[a], r, cfg.execution.lot_bonds, day=day, panel=quotes)
                 for h in r["positions"]:
                     qty[a, h["code"]] = h["lots"]
                     if day == through:
-                        h.update(risk(panel.loc[h["code"]], cfg))
+                        h.update(risk(panel.loc[h["code"]], cfg, h["watch"]))
                 for field in ("fills", "missed", "flows"):
                     for t in r[field]:
                         history.append(dict(t, day=day, account=a, type=field))
             series[a].append([r["nav"], r["cash"], r["drawdown"]])
+        if alerts and day >= first_alert:
+            events[day] = position_watch.breaches(
+                day, daily, initial=day == first_alert
+            )
         previous = accounts
         orders = pd.read_csv(folder / "orders.csv")
     final = books.folder(through)
@@ -272,6 +257,7 @@ def export(canonical, audit, attribution):
     )
     data = {
         "version": 1,
+        "watchVersion": 1,
         "revision": books.revision,
         "through": through,
         "days": books.days,
@@ -289,6 +275,10 @@ def export(canonical, audit, attribution):
     }
     if active_state(canonical) != books.state:
         raise ValueError("核验期间活动版本已变更")
+    if alerts:
+        position_watch.write_events(
+            independent_output(canonical, alerts), books, events, publish
+        )
     return data
 
 
@@ -297,12 +287,17 @@ def main():
     parser.add_argument("--base", type=Path, default=Path("/var/lib"))
     parser.add_argument("--output", type=Path, default=Path("/var/lib/quant-cb-board"))
     parser.add_argument("--audit", type=Path)
+    parser.add_argument(
+        "--alerts",
+        type=Path,
+        help="Private Feishu receipt directory (optional for previews)",
+    )
     args = parser.parse_args()
     root = args.base / "quant-cb"
     output = independent_output(root, args.output)
     observations = args.base / "quant-cb-observations"
     audit = read(args.audit or observations / "status.json")
-    doc = export(root, audit, observations / "attribution")
+    doc = export(root, audit, observations / "attribution", alerts=args.alerts)
     pulse = snapshot(args.base)
     if (pulse["revision"], pulse["through"]) != (doc["revision"], doc["through"]):
         raise ValueError("活动账本已更新，放弃旧快照")

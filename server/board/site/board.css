@@ -279,3 +279,30 @@ footer {font-size:12px;color:var(--muted);margin:24px 0 28px;justify-content:spa
   .scroll.can-scroll th:first-child {position:sticky;left:0;background:#fff;z-index:1}
   .filters .switch button {flex-basis:auto}
 }
+
+.warnbox {padding:13px 18px;border:1px solid #f2dcac;border-radius:13px;justify-content:space-between;color:#87520a;background:#fff8e9;text-align:left;white-space:normal}
+.warnbox:hover {color:#7a4006;background:#fff2d7}
+.warnbox>span {display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.watch-group {margin-top:14px;border-top:1px solid var(--line);padding-top:15px}
+.watch-group>.between {display:flex;align-items:center;justify-content:space-between;gap:12px;font-size:13px}
+.watch-group .tag {font-size:12px}
+.watch-group tr:last-child td {padding-bottom:4px}
+@media(max-width:720px){.warnbox{font-size:13px;padding:12px 14px}.warnbox>span{gap:6px}.watch-group h2{font-size:14px}.watch-group .tag{display:block}.watch-group .tag+.tag{margin:4px 0 0}}
+
+@media(max-width:720px) {
+  .watch-group .scroll {padding:0 14px!important;overflow:visible}
+  .watch-group .scroll .swipe,.watch-group table thead {display:none}
+  .watch-group table,.watch-group tbody {display:block;padding:0!important}
+  .watch-group .scroll table tr {display:grid;grid-template-columns:1fr 1fr;gap:5px 10px;padding:12px 0;border-bottom:1px solid var(--line)}
+  .watch-group .scroll table tr:last-child {border:none;padding-bottom:0}
+  .watch-group .scroll table tr td {position:static;box-shadow:none;background:none;border:none;padding:0;text-align:left}
+  .watch-group .scroll table tr td:nth-child(even):not(:last-child),.watch-group .scroll table tr td:nth-child(5) {text-align:right}
+  .watch-group .scroll table tr td:nth-child(2)::after {content:" 手"}
+  .watch-group .scroll table tr td:nth-child(3)::before {content:"成本 ";color:var(--muted)}
+  .watch-group .scroll table tr td:nth-child(4)::before {content:"含息损益 ";color:var(--muted)}
+  .watch-group .scroll table tr td:nth-child(5) {grid-area:1 / 2;font-weight:600;font-size:14px}
+  .watch-group .scroll table tr td:nth-child(2) {grid-area:1 / 1;text-align:right;color:var(--secondary)}
+  .watch-group .scroll table tr td:first-child {grid-area:1 / 1}
+  .watch-group .scroll table tr td:last-child {grid-column:1 / -1;display:flex;gap:5px;flex-wrap:wrap}
+  .watch-group .tag+.tag {margin:0}
+}

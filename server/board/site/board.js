@@ -186,8 +186,42 @@ function upcoming(){
     table(["账户","转债","方向","手数","原因"],orders.slice(0,5).map(r=>row([account(r.account),sym(r),action(r),r.lots+" 手",esc(r.reason)])),"pending","暂无待执行指令")+
     (orders.length>5?`<div class="more">${btn("activity",`查看全部 ${orders.length} 笔挂单`,'data-scope="all" data-history="pending"')}</div>`:""));
 }
+function alertsByBond(){
+  const out=new Map();
+  for(const key of allCandidates()){
+    for(const holding of data.accounts[key].positions){
+      const w=holding.watch;
+      if(!w||!(w.lowSince||w.lossSince))continue;
+      if(!out.has(holding.code))out.set(holding.code,[]);
+      out.get(holding.code).push({...holding,account:key});
+    }
+  }
+  return [...out.values()].sort((a,b)=>Number(!!b[0].watch.lowSince)-Number(!!a[0].watch.lowSince)||a[0].code.localeCompare(b[0].code));
+}
+function watchView(detail=false){
+  if(data.watchVersion!==1)return "";
+  const groups=alertsByBond();
+  const count=new Set(groups.flat().map(r=>r.account)).size;
+  const title=`${groups.length} 只转债 · ${count} 个账户`;
+  if(!detail){
+    if(!groups.length)return "";
+    const names=groups.slice(0,3).map(g=>esc(g[0].name)).join("、")+(groups.length>3?" 等":"");
+    return `<button data-page="risk" class="warnbox" aria-label="单券预警 ${title}，查看详情"><span>${icon("risk")} <strong>单券预警　${title}</strong> ${names}</span>${icon("next")}</button>`;
+  }
+  return panel(head("单券预警",chip(title,groups.length?"amber":"neutral"),"全部模拟账户")+
+    (groups.length?groups.map(rows=>{
+      const top=rows[0],fresh=top.watch.asOf===data.through;
+      return `<div class="watch-group"><div class="between">${sym(top)} <b>${fresh?"收盘 "+top.mark.toFixed(3)+" 元":"无有效收盘 · 保留上次提示"}</b></div>`+
+        table(["账户","手数","含费成本","含息损益","收益率","触发条件及起始日"],rows.map(r=>{
+          const w=r.watch;
+          const info=(w.lowSince?chip("低于 90 元 · "+esc(w.lowSince),"amber"):"")+(w.lossSince?chip("亏损 ≥ 10% · "+esc(w.lossSince),"rose"):"");
+          return row([account(r.account),r.lots,r.cost.toFixed(4),paint(w.net,num(w.net,true)),paint(w.rate,pct(w.rate,true)),info]);
+        }),"book")+"</div>";
+    }).join(""):empty("暂无单券预警"))+
+    footnote("按有效收盘价和剩余持仓的含费成本核对，收益包含归属该持仓的税后票息。仅提醒，不生成卖单。"));
+}
 function overview(){
-  return summary()+`<div class="split">${chartPanel()}${contrast()}${upcoming()}${allocation()}</div>`;
+  return summary()+watchView()+`<div class="split">${chartPanel()}${contrast()}${upcoming()}${allocation()}</div>`;
 }
 function positions(){
   const a=current();
@@ -199,8 +233,8 @@ function positions(){
 function holdingTable(){
   const rows=current().positions.filter(matches).sort((a,b)=>(filter.desc?-1:1)*(a[filter.sort]-b[filter.sort]));
   const sortable=(key,title)=>`<button data-sort="${key}">${title} ${filter.sort===key?(filter.desc?"↓":"↑"):"↕"}</button>`;
-  return table(["转债",sortable("weight","权重"),sortable("floating","浮动盈亏"),"手数","买入成本","收盘价","市值","行业","评级","转股溢价率"],
-    rows.map(r=>row([sym(r),pct(r.weight),paint(r.floating,num(r.floating,true)),r.lots,r.cost.toFixed(3),r.mark.toFixed(3),num(r.value),
+  return table(["转债",sortable("weight","权重"),sortable("floating","浮动盈亏"),"含息收益率","手数","买入成本","收盘价","市值","行业","评级","转股溢价率"],
+    rows.map(r=>row([sym(r),pct(r.weight),paint(r.floating,num(r.floating,true)),paint(r.watch?.rate,pct(r.watch?.rate,true)),r.lots,r.cost.toFixed(3),r.mark.toFixed(3),num(r.value),
       esc(r.industry),esc(r.rating),r.premium==null?"—":num(r.premium)+"%"])),"book","未找到持仓");
 }
 function activity(){
@@ -259,7 +293,7 @@ function risk(){
   const rows=[...a.positions].sort((x,y)=>y.flags.length-x.flags.length||y.weight-x.weight);
   const flagged=rows.filter(r=>r.flags.length);
   const exits=a.pending.filter(o=>o.side==="sell");
-  return `<div class="split">${panel(head("持仓风险",chip(a.stopped?"安全停止":"模拟中",a.stopped?"rose":"green"))+
+  return watchView(true)+`<div class="split">${panel(head("持仓风险",chip(a.stopped?"安全停止":"模拟中",a.stopped?"rose":"green"))+
     `<div class="strip compact">${keyval("需关注",flagged.length+" 只")}${keyval("单券最高权重",pct(Math.max(0,...rows.map(r=>r.weight))))}${keyval("已挂卖单",exits.length+" 笔")}</div>`+
     (flagged.length?flagged.map(r=>`<div class="flag">${sym(r)}<span>${esc(r.flags.join(" · "))}</span>${exits.some(t=>t.code===r.code)?chip("已挂卖单","amber"):chip("暂无卖单")}</div>`).join(""):empty("本账户没有触发持仓提示"))+
     footnote("价格超出选券范围不等于即时卖出。实际执行以封存挂单和次日模拟成交为准。"))}${allocation()}</div>`+
